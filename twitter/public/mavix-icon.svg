@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="mavix-fav" x1="10%" y1="8%" x2="92%" y2="92%">
+      <stop offset="0%" stop-color="#00E0FF"/>
+      <stop offset="48%" stop-color="#00B8FF"/>
+      <stop offset="100%" stop-color="#7047FF"/>
+    </linearGradient>
+    <radialGradient id="mavix-fav-glow" cx="50%" cy="45%" r="55%">
+      <stop offset="0%" stop-color="#00B8FF" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#7047FF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="2" y="2" width="96" height="96" rx="24" fill="#050B1A" stroke="#1E2D52" stroke-width="2.5"/>
+  <rect x="2" y="2" width="96" height="96" rx="24" fill="url(#mavix-fav-glow)"/>
+  <g transform="translate(14, 15) scale(0.72)">
+    <path fill="url(#mavix-fav)" d="M12 10 L35 28 L50 47 L63 29 C68 22 76 17 83 18 C85 18 86 20 85 22 L95 25 L84 32 C85 40 82 49 77 56 L86 88 L58 67 L50 76 L42 67 L14 88 L22 52 L11 43 L22 43 L10 30 L24 31 Z"/>
+    <path fill="#050B1A" d="M27 42 L44 55 L41 61 L25 48 Z"/>
+  </g>
+</svg>

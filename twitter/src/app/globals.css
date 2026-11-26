@@ -1,0 +1,143 @@
+@import url("https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap");
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --color-mavix-blue: #00B8FF;
+  --color-mavix-purple: #7047FF;
+  --color-mavix-midnight: #050B1A;
+  --color-mavix-snow: #F8FAFF;
+
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+/* ── Light Theme (Snow #F8FAFF) ─────────────────────────────────────────── */
+:root {
+  --radius: 0.75rem;
+  --background: #F8FAFF;
+  --foreground: #050B1A;
+  --card: #FFFFFF;
+  --card-foreground: #050B1A;
+  --popover: #FFFFFF;
+  --popover-foreground: #050B1A;
+  --primary: #00B8FF;
+  --primary-foreground: #FFFFFF;
+  --secondary: #EBF2FF;
+  --secondary-foreground: #050B1A;
+  --muted: #EEF3FC;
+  --muted-foreground: #52607D;
+  --accent: #E6F6FF;
+  --accent-foreground: #050B1A;
+  --destructive: #E5484D;
+  --border: #DCE5F5;
+  --input: #CFDDF5;
+  --ring: #00B8FF;
+  --sidebar: #FFFFFF;
+  --sidebar-foreground: #050B1A;
+  --sidebar-primary: #00B8FF;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #EAF4FF;
+  --sidebar-accent-foreground: #050B1A;
+  --sidebar-border: #DCE5F5;
+  --sidebar-ring: #00B8FF;
+}
+
+/* ── Dark Theme (Midnight #050B1A) ──────────────────────────────────────── */
+.dark {
+  --background: #050B1A;
+  --foreground: #F8FAFF;
+  --card: #0B132B;
+  --card-foreground: #F8FAFF;
+  --popover: #0D1736;
+  --popover-foreground: #F8FAFF;
+  --primary: #00B8FF;
+  --primary-foreground: #050B1A;
+  --secondary: #121E3D;
+  --secondary-foreground: #F8FAFF;
+  --muted: #101A36;
+  --muted-foreground: #8E9EC2;
+  --accent: #132248;
+  --accent-foreground: #F8FAFF;
+  --destructive: #EF4444;
+  --border: #1A2847;
+  --input: #1E2E54;
+  --ring: #00B8FF;
+  --sidebar: #050B1A;
+  --sidebar-foreground: #F8FAFF;
+  --sidebar-primary: #00B8FF;
+  --sidebar-primary-foreground: #050B1A;
+  --sidebar-accent: #101C3B;
+  --sidebar-accent-foreground: #F8FAFF;
+  --sidebar-border: #1A2847;
+  --sidebar-ring: #00B8FF;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    font-family: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  body {
+    @apply bg-background text-foreground antialiased transition-colors duration-200;
+    font-family: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+}
+
+/* ── Mavix Brand Utilities ──────────────────────────────────────────────── */
+.mavix-gradient-bg {
+  background: linear-gradient(135deg, #00B8FF 0%, #7047FF 100%);
+}
+
+.mavix-gradient-bg:hover {
+  background: linear-gradient(135deg, #19C2FF 0%, #7F5AFF 100%);
+}
+
+.mavix-gradient-text {
+  background: linear-gradient(135deg, #00B8FF 0%, #7047FF 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.mavix-horizon-glow {
+  background:
+    radial-gradient(ellipse 90% 45% at 50% 108%, rgba(0, 184, 255, 0.32), transparent 68%),
+    radial-gradient(ellipse 60% 35% at 62% 102%, rgba(112, 71, 255, 0.28), transparent 72%);
+}
