@@ -22,6 +22,8 @@ export interface User {
   bio?: string;
   joinedDate: string;
   email: string;
+  phone?: string;
+  interests?: string[];
   website: string;
   location: string;
   notificationsEnabled: boolean;
