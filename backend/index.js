@@ -191,11 +191,29 @@ app.post("/register", verifyFirebaseToken, async (req, res) => {
         ? req.body.username.trim()
         : email.split("@")[0];
 
-    if (!/^[a-zA-Z0-9_]{3,20}$/.test(rawUsername)) {
+    const normalizedUsername =
+      provider === "google.com"
+        ? rawUsername.toLowerCase().replace(/[^a-z0-9_]/g, "_").slice(0, 20)
+        : rawUsername;
+
+    if (!/^[a-zA-Z0-9_]{3,20}$/.test(normalizedUsername)) {
       return res.status(400).json({
         error: "Username must be 3–20 characters using letters, numbers or underscores",
         code: "INVALID_USERNAME",
       });
+    }
+
+    let username = normalizedUsername;
+    const usernameTaken = await User.findOne({ username });
+    if (usernameTaken) {
+      if (provider === "google.com") {
+        username = `${username.slice(0, 14)}_${uid.slice(0, 5)}`;
+      } else {
+        return res.status(409).json({
+          error: "Username is already taken",
+          code: "USERNAME_EXISTS",
+        });
+      }
     }
 
     const displayName =
