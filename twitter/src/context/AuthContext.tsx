@@ -37,7 +37,9 @@ interface AuthContextType {
     email: string,
     password: string,
     username: string,
-    displayName: string
+    displayName: string,
+    phone: string,
+    interests: string[]
   ) => Promise<void>;
   updateProfile: (profileData: {
     displayName: string;
@@ -195,7 +197,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     email: string,
     password: string,
     username: string,
-    displayName: string
+    displayName: string,
+    phone: string,
+    interests: string[]
   ) => {
     setIsLoading(true);
     try {
@@ -205,6 +209,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       const newUser: Partial<User> = {
         username,
         displayName,
+        phone,
+        interests,
         avatar:
           firebaseUser.photoURL ||
           "https://images.pexels.com/photos/1139743/pexels-photo-1139743.jpeg",
@@ -234,13 +240,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               "Firebase signup succeeded, but backend is unreachable. Using Firebase profile temporarily."
             );
           }
-          const fallbackUser: User = {
-            ...buildFallbackUserFromFirebase(firebaseUser),
-            username,
-            displayName,
-          };
-          setUser(fallbackUser);
-          localStorage.setItem("twitter-user", JSON.stringify(fallbackUser));
+          throw new Error("Mavix could not save your account. Please try again when the service is available.");
         } else {
           throw backendErr;
         }
