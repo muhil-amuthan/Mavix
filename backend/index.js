@@ -292,6 +292,8 @@ app.patch("/userupdate/:email", requireAuthUser, async (req, res) => {
 
     const allowedFields = [
       "displayName",
+      "phone",
+      "interests",
       "bio",
       "location",
       "website",
@@ -299,6 +301,12 @@ app.patch("/userupdate/:email", requireAuthUser, async (req, res) => {
       "notificationsEnabled",
     ];
     const updates = {};
+    if (req.body.phone !== undefined && (typeof req.body.phone !== "string" || !/^\+?[1-9]\d{7,14}$/.test(req.body.phone.replace(/[\s()-]/g, "")))) {
+      return res.status(400).json({ error: "Enter a valid phone number with country code" });
+    }
+    if (req.body.interests !== undefined && (!Array.isArray(req.body.interests) || req.body.interests.length < 2 || req.body.interests.length > 12 || req.body.interests.some((item) => typeof item !== "string" || !item.trim()))) {
+      return res.status(400).json({ error: "Choose between 2 and 12 interests" });
+    }
     for (const key of allowedFields) {
       if (req.body[key] !== undefined) {
         updates[key] = req.body[key];
