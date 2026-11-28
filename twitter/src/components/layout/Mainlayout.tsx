@@ -1,7 +1,7 @@
 "use client";
 import { useAuth } from "@/context/AuthContext";
 import React, { useEffect, useState } from "react";
-import { Bell, Home, LogOut, Search, User } from "lucide-react";
+import { Bell, Home, LogOut, Search, User, Settings } from "lucide-react";
 import Sidebar from "./Sidebar";
 import RightSidebar from "./Rightsidebar";
 import ProfilePage from "../ProfilePage";
@@ -12,6 +12,7 @@ import ThemeToggle from "../ThemeToggle";
 import { MavixLogo } from "../MavixLogo";
 import { MavixLoadingScreen, MobileSplashOverlay } from "../MavixSplash";
 import axiosInstance from "@/lib/axios";
+import SettingsPage from "../SettingsPage";
 
 const Mainlayout = ({ children }: { children: React.ReactNode }) => {
   const { user, isLoading, logout } = useAuth();
@@ -78,6 +79,9 @@ const Mainlayout = ({ children }: { children: React.ReactNode }) => {
           onUserClick={handleOpenUserProfile}
         />
       );
+    }
+    if (currentPage === "settings") {
+      return <SettingsPage onNavigate={handleNavigate} />;
     }
     if (currentPage === "notifications") {
       return (
@@ -188,6 +192,19 @@ const Mainlayout = ({ children }: { children: React.ReactNode }) => {
               {unreadCount > 99 ? "99+" : unreadCount}
             </span>
           )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleNavigate("settings")}
+          aria-label="Settings"
+          className={`p-2.5 rounded-full transition-colors cursor-pointer ${
+            currentPage === "settings"
+              ? "text-[#00B8FF] bg-[#00B8FF]/10"
+              : "text-muted-foreground hover:text-[#00B8FF]"
+          }`}
+        >
+          <Settings className="h-6 w-6" />
         </button>
 
         <button
