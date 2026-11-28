@@ -37,6 +37,9 @@ export default function AuthModal({
     password: "",
     username: "",
     displayName: "",
+    phone: "",
+    confirmPassword: "",
+    interests: [] as string[],
   });
 
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -66,9 +69,12 @@ export default function AuthModal({
       if (!formData.username.trim()) {
         newErrors.username = "Username is required";
       }
-      if (!formData.displayName.trim()) {
-        newErrors.displayName = "Display name is required";
-      }
+      if (!formData.displayName.trim()) newErrors.displayName = "Display name is required";
+      if (!/^[a-zA-Z0-9_]{3,20}$/.test(formData.username.trim())) newErrors.username = "Use 3–20 letters, numbers or underscores";
+      if (!/^\+?[1-9]\d{7,14}$/.test(formData.phone.replace(/[\s()-]/g, ""))) newErrors.phone = "Enter a valid phone number with country code";
+      if (formData.password.length < 8) newErrors.password = "Password must be at least 8 characters";
+      if (formData.password !== formData.confirmPassword) newErrors.confirmPassword = "Passwords do not match";
+      if (formData.interests.length < 2) newErrors.interests = "Choose at least 2 interests";
     }
 
     setErrors(newErrors);
@@ -91,7 +97,9 @@ export default function AuthModal({
           formData.email,
           formData.password,
           formData.username,
-          formData.displayName
+          formData.displayName,
+          formData.phone,
+          formData.interests
         );
         onClose();
       }
@@ -113,6 +121,9 @@ export default function AuthModal({
         password: "",
         username: "",
         displayName: "",
+        phone: "",
+        confirmPassword: "",
+        interests: [],
       });
       setErrors({});
     } catch (err: any) {
@@ -205,6 +216,25 @@ export default function AuthModal({
                     </p>
                   )}
                 </div>
+                <div>
+                  <Input placeholder="Phone number (with country code)" type="tel" value={formData.phone} onChange={(e) => handleInputChange("phone", e.target.value)} className="h-11 rounded-xl" />
+                  {errors.phone && <p className="text-xs text-destructive mt-1">{errors.phone}</p>}
+                </div>
+                <div>
+                  <Input type="password" placeholder="Confirm password" value={formData.confirmPassword} onChange={(e) => handleInputChange("confirmPassword", e.target.value)} className="h-11 rounded-xl" />
+                  {errors.confirmPassword && <p className="text-xs text-destructive mt-1">{errors.confirmPassword}</p>}
+                </div>
+                <fieldset className="space-y-2">
+                  <legend className="text-sm font-semibold">Choose at least 2 interests</legend>
+                  <div className="grid grid-cols-2 gap-2">
+                    {["Technology","Science","Artificial Intelligence","Programming","Design","Gaming","Business","Education","Sports","Photography","Music","Travel"].map((interest) => {
+                      const selected = formData.interests.includes(interest);
+                      return <button key={interest} type="button" aria-pressed={selected} onClick={() => setFormData((prev) => ({...prev, interests: selected ? prev.interests.filter((item) => item !== interest) : [...prev.interests, interest]}))} className={`rounded-lg border px-3 py-2 text-sm transition-colors ${selected ? "border-[#00B8FF] bg-[#00B8FF]/10 text-[#00B8FF]" : "border-border hover:border-[#00B8FF]/50"}`}>{interest}</button>;
+                    })}
+                  </div>
+                  <p className="text-xs text-muted-foreground">{formData.interests.length} selected · minimum 2</p>
+                  {errors.interests && <p className="text-xs text-destructive">{errors.interests}</p>}
+                </fieldset>
               </>
             )}
 
