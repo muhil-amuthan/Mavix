@@ -365,6 +365,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       }
       return undefined;
     } catch (err) {
+      console.error("Profile update error:", err);
       throw new Error(formatAuthError(err, "Failed to update profile"));
     }
   };

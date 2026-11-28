@@ -1,24 +1,10 @@
-"use client";
-
-import Mainlayout from "@/components/layout/Mainlayout";
-import ProfilePage from "@/components/ProfilePage";
 import Landing from "@/components/Landing";
-import { useAuth } from "@/context/AuthContext";
+import Mainlayout from "@/components/layout/Mainlayout";
 
-export default function ProfileRoutePage() {
-  const { user } = useAuth();
-
-  if (!user) {
-    return (
-      <Mainlayout>
-        <Landing />
-      </Mainlayout>
-    );
-  }
-
+export default function ProfileRoute() {
   return (
-    <Mainlayout>
-      <ProfilePage />
+    <Mainlayout initialPage="profile">
+      <Landing />
     </Mainlayout>
   );
 }

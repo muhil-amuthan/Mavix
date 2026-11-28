@@ -102,6 +102,7 @@ export default function Sidebar({
     { name: t("messages"), icon: Mail, page: "messages" },
     { name: t("bookmarks"), icon: Bookmark, page: "bookmarks" },
     { name: t("profile"), icon: User, page: "profile" },
+    { name: t("settings"), icon: Settings, page: "settings" },
   ];
 
   return (
@@ -302,7 +303,7 @@ export default function Sidebar({
             <DropdownMenuContent className="w-56 bg-popover border-border text-popover-foreground">
               <DropdownMenuItem
                 className="hover:bg-accent cursor-pointer"
-                onClick={() => onNavigate?.("profile")}
+                onClick={() => onNavigate?.("settings")}
               >
                 <Settings className="mr-2 h-4 w-4 text-[#00B8FF]" />
                 {t("settings")}
