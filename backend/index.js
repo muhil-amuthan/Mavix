@@ -166,22 +166,36 @@ app.post("/register", verifyFirebaseToken, async (req, res) => {
       });
     }
 
-    const phone = typeof req.body.phone === "string" ? req.body.phone.trim() : "";\n    const interests = Array.isArray(req.body.interests) ? [...new Set(req.body.interests.filter((item) => typeof item === "string").map((item) => item.trim()).filter(Boolean))] : [];\n\n    if (provider !== "google.com") {\n      if (!/^\\+?[1-9]\\d{7,14}$/.test(phone.replace(/[\\s()-]/g, ""))) return res.status(400).json({ error: "A valid phone number with country code is required", code: "PHONE_REQUIRED" });\n      if (interests.length < 2 || interests.length > 12) return res.status(400).json({ error: "Choose between 2 and 12 interests", code: "INTERESTS_REQUIRED" });\n    }\n\n    const rawUsername =
+    const phone = typeof req.body.phone === "string" ? req.body.phone.trim() : "";
+    const interests = Array.isArray(req.body.interests)
+      ? [...new Set(req.body.interests.filter((item) => typeof item === "string").map((item) => item.trim()).filter(Boolean))]
+      : [];
+
+    if (provider !== "google.com") {
+      if (!/^\+?[1-9]\d{7,14}$/.test(phone.replace(/[\s()-]/g, ""))) {
+        return res.status(400).json({
+          error: "A valid phone number with country code is required",
+          code: "PHONE_REQUIRED",
+        });
+      }
+      if (interests.length < 2 || interests.length > 12) {
+        return res.status(400).json({
+          error: "Choose between 2 and 12 interests",
+          code: "INTERESTS_REQUIRED",
+        });
+      }
+    }
+
+    const rawUsername =
       typeof req.body.username === "string" && req.body.username.trim()
         ? req.body.username.trim()
         : email.split("@")[0];
 
-    if (!/^[a-zA-Z0-9_]{3,20}$/.test(rawUsername)) return res.status(400).json({ error: "Username must be 3–20 characters using letters, numbers or underscores", code: "INVALID_USERNAME" });\n\n    let username = rawUsername;
-    const usernameTaken = await User.findOne({ username });
-    if (usernameTaken) {
-      if (provider === "google.com") {
-        username = `${rawUsername}_${uid.slice(0, 5)}`;
-      } else {
-        return res.status(409).json({
-          error: "Username is already taken",
-          code: "USERNAME_EXISTS",
-        });
-      }
+    if (!/^[a-zA-Z0-9_]{3,20}$/.test(rawUsername)) {
+      return res.status(400).json({
+        error: "Username must be 3–20 characters using letters, numbers or underscores",
+        code: "INVALID_USERNAME",
+      });
     }
 
     const displayName =
@@ -204,6 +218,8 @@ app.post("/register", verifyFirebaseToken, async (req, res) => {
       displayName,
       avatar,
       email,
+      phone,
+      interests,
       password: hashedPassword,
       bio: typeof req.body.bio === "string" ? req.body.bio.slice(0, 160) : "",
       location: typeof req.body.location === "string" ? req.body.location : "",
