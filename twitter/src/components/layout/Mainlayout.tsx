@@ -14,9 +14,9 @@ import { MavixLoadingScreen, MobileSplashOverlay } from "../MavixSplash";
 import axiosInstance from "@/lib/axios";
 import SettingsPage from "../SettingsPage";
 
-const Mainlayout = ({ children }: { children: React.ReactNode }) => {
+const Mainlayout = ({ children, initialPage = "home" }: { children: React.ReactNode; initialPage?: string }) => {
   const { user, isLoading, logout } = useAuth();
-  const [currentPage, setCurrentPage] = useState("home");
+  const [currentPage, setCurrentPage] = useState(initialPage);
   const [viewedProfile, setViewedProfile] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [unreadCount, setUnreadCount] = useState(0);
