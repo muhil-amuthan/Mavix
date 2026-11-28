@@ -9,12 +9,19 @@ import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import { useRouter } from "next/navigation";
 import axiosInstance from "@/lib/axios";
 import { useAuth } from "@/context/AuthContext";
+import UserBadge from "../UserBadge";
 
 interface SuggestedUser {
   _id: string;
   username: string;
   displayName: string;
   avatar: string;
+  isVerified?: boolean;
+  verifiedBadge?: string;
+  subscription?: string;
+  hasGoldBadge?: boolean;
+  sharedInterests?: string[];
+  sharedInterestsCount?: number;
   followersCount?: number;
   followingCount?: number;
   isFollowing?: boolean;
@@ -48,7 +55,7 @@ export default function RightSidebar({
       }
     };
     fetchSuggestions();
-  }, [user?._id, user?.following?.length]);
+  }, [user?._id, user?.following?.length, user?.interests?.length]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -84,6 +91,14 @@ export default function RightSidebar({
     }
   };
 
+  const plan = (user?.subscription || "free").toUpperCase();
+  const limitLabel =
+    plan === "GOLD"
+      ? "Unlimited"
+      : `${user?.tweetsThisMonth ?? 0} / ${
+          plan === "SILVER" ? 5 : plan === "BRONZE" ? 3 : 1
+        } used`;
+
   return (
     <div className="sticky top-0 w-80 p-4 space-y-4">
       {/* Search */}
@@ -110,23 +125,20 @@ export default function RightSidebar({
           </h3>
 
           <p className="text-muted-foreground text-sm mb-4">
-            Unlock unlimited posts, audio tweets, and priority features across
-            Mavix.
+            Unlock higher monthly posting limits, Gold membership badge, and
+            full Cloudinary media uploads.
           </p>
 
           <Button
             className="mavix-gradient-bg text-white font-semibold rounded-full px-5 shadow-[0_4px_16px_rgba(0,184,255,0.25)] border-0"
             onClick={() => router.push("/subscription")}
           >
-            Subscribe
+            View Plans
           </Button>
 
           <p className="text-muted-foreground text-xs mt-3">
-            Current Plan: {(user?.subscription || "free").toUpperCase()} (
-            {user?.subscription === "gold"
-              ? "Unlimited"
-              : `${user?.tweetsThisMonth ?? 0} used`}
-            )
+            Current Plan: <strong className="text-foreground">{plan}</strong> (
+            {limitLabel})
           </p>
         </CardContent>
       </Card>
@@ -135,7 +147,7 @@ export default function RightSidebar({
       <Card className="bg-card border-border rounded-2xl shadow-sm">
         <CardContent className="p-5">
           <h3 className="text-foreground text-lg font-extrabold mb-4">
-            Who to follow
+            Suggested for you
           </h3>
 
           {suggestions.length === 0 ? (
@@ -162,13 +174,23 @@ export default function RightSidebar({
                     </Avatar>
 
                     <div className="min-w-0">
-                      <span className="text-foreground font-semibold block truncate hover:text-[#00B8FF] transition-colors">
-                        {suggested.displayName}
-                      </span>
+                      <div className="flex items-center gap-1">
+                        <span className="text-foreground font-semibold truncate hover:text-[#00B8FF] transition-colors">
+                          {suggested.displayName}
+                        </span>
+                        <UserBadge user={suggested} />
+                      </div>
 
-                      <div className="text-muted-foreground text-sm truncate">
+                      <div className="text-muted-foreground text-xs truncate">
                         @{suggested.username}
                       </div>
+
+                      {suggested.sharedInterests &&
+                        suggested.sharedInterests.length > 0 && (
+                          <div className="text-[11px] text-[#00B8FF] truncate">
+                            Likes {suggested.sharedInterests.slice(0, 2).join(", ")}
+                          </div>
+                        )}
                     </div>
                   </button>
 

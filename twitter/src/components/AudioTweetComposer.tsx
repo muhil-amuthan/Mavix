@@ -111,9 +111,10 @@ export default function AudioTweetComposer() {
   // ======================
   const sendOTP = async () => {
     try {
-      await axios.post("http://localhost:5001/api/otp/send", {
+      await axios.post("/otp/send", {
         userId: user?._id,
         email: user?.email,
+        purpose: "audio-tweet",
       });
 
       setOtpSent(true);

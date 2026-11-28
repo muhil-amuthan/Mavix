@@ -3,9 +3,9 @@
 // Automatically attaches the signed-in Firebase ID token to protected requests.
 import axios from "axios";
 import { auth } from "@/context/firebase";
+import { getBackendUrl } from "@/lib/env";
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:5001";
+const API_BASE = getBackendUrl();
 
 const axiosInstance = axios.create({
   baseURL: API_BASE,

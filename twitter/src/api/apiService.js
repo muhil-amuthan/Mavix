@@ -1,9 +1,9 @@
 // src/api/apiService.js
 // Centralised API calls — base URL is read from environment variables.
 import axios from "axios";
+import { getBackendUrl } from "@/lib/env";
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:5001";
+const API_BASE = getBackendUrl();
 
 // ───────────────────────── AUTH ──────────────────────────────────────────────
 

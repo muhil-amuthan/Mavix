@@ -1,5 +1,6 @@
 import {
   SUBSCRIPTION_PLANS,
+  getAllPlans,
   createRazorpayOrder,
   verifyAndCapturePayment,
   recordFailedPayment,
@@ -9,8 +10,13 @@ import {
 import Transaction from "../modals/Transaction.js";
 
 /* ---------------- LIST PLANS ---------------- */
-export const getPlansController = (req, res) => {
-  return res.json(Object.values(SUBSCRIPTION_PLANS));
+export const getPlansController = async (req, res) => {
+  try {
+    const plans = await getAllPlans();
+    return res.json(plans);
+  } catch {
+    return res.json(Object.values(SUBSCRIPTION_PLANS));
+  }
 };
 
 /* ---------------- CREATE RAZORPAY ORDER ---------------- */

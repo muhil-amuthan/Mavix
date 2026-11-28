@@ -9,6 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 import { Card, CardContent } from "./ui/card";
 import LoadingSpinner from "./loading-spinner";
 import TweetCard, { Tweet } from "./TweetCard";
+import UserBadge from "./UserBadge";
 import axiosInstance from "@/lib/axios";
 import { useAuth } from "@/context/AuthContext";
 
@@ -18,6 +19,11 @@ interface SearchUser {
   displayName: string;
   avatar: string;
   bio?: string;
+  interests?: string[];
+  isVerified?: boolean;
+  verifiedBadge?: string;
+  subscription?: string;
+  hasGoldBadge?: boolean;
   followersCount?: number;
   isFollowing?: boolean;
 }
@@ -193,9 +199,12 @@ export default function SearchPage({
                           </AvatarFallback>
                         </Avatar>
                         <div className="min-w-0">
-                          <p className="font-bold text-foreground hover:text-[#00B8FF] hover:underline truncate">
-                            {item.displayName}
-                          </p>
+                          <div className="flex items-center gap-1.5">
+                            <p className="font-bold text-foreground hover:text-[#00B8FF] hover:underline truncate">
+                              {item.displayName}
+                            </p>
+                            <UserBadge user={item} />
+                          </div>
                           <p className="text-muted-foreground text-sm truncate">
                             @{item.username}
                           </p>
@@ -203,6 +212,18 @@ export default function SearchPage({
                             <p className="text-foreground/80 text-sm mt-1 truncate">
                               {item.bio}
                             </p>
+                          )}
+                          {item.interests && item.interests.length > 0 && (
+                            <div className="flex flex-wrap gap-1 mt-1.5">
+                              {item.interests.slice(0, 3).map((topic) => (
+                                <span
+                                  key={topic}
+                                  className="text-[11px] px-2 py-0.5 rounded-full bg-[#00B8FF]/10 text-[#00B8FF]"
+                                >
+                                  {topic}
+                                </span>
+                              ))}
+                            </div>
                           )}
                         </div>
                       </button>

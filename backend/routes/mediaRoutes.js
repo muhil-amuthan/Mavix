@@ -1,12 +1,13 @@
 import express from "express";
 import multer from "multer";
-import requireAuthUser from "../middlewares/requireAuthUser.js";
+import requireAuthUser, { requireActiveUser } from "../middlewares/requireAuthUser.js";
 import User from "../modals/user.js";
 import {
   uploadMediaBuffer,
   deleteMediaAsset,
   isOwnedPublicId,
 } from "../services/mediaService.js";
+import { formatSafeUser } from "../utils/userSerializer.js";
 
 const router = express.Router();
 
@@ -46,6 +47,7 @@ function acceptSingleMedia(req, res, next) {
 router.post(
   "/upload/avatar",
   requireAuthUser,
+  requireActiveUser,
   acceptSingleMedia,
   async (req, res) => {
     try {
@@ -78,7 +80,7 @@ router.post(
       return res.status(200).json({
         url: uploaded.url,
         publicId: uploaded.publicId,
-        user: updatedUser,
+        user: formatSafeUser(updatedUser),
       });
     } catch (err) {
       return res
@@ -95,6 +97,7 @@ router.post(
 router.post(
   "/upload/image",
   requireAuthUser,
+  requireActiveUser,
   acceptSingleMedia,
   async (req, res) => {
     try {
@@ -122,6 +125,7 @@ router.post(
 router.post(
   "/upload/audio",
   requireAuthUser,
+  requireActiveUser,
   acceptSingleMedia,
   async (req, res) => {
     try {

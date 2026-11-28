@@ -16,7 +16,7 @@ interface FeedProps {
 const Feed = ({ onUserClick }: FeedProps) => {
   const [tweets, setTweets] = useState<Tweet[]>([]);
   const [loading, setLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState<"foryou" | "following">("foryou");
+  const [activeTab, setActiveTab] = useState<"foryou" | "interests" | "following">("foryou");
   const { user } = useAuth();
 
   const notifiedTweetIds = useRef<Set<string>>(new Set());
@@ -44,10 +44,17 @@ const Feed = ({ onUserClick }: FeedProps) => {
     }
   }, []);
 
-  const fetchTweets = async (tab: "foryou" | "following" = activeTab) => {
+  const fetchTweets = async (
+    tab: "foryou" | "interests" | "following" = activeTab
+  ) => {
     try {
       setLoading(true);
-      const url = tab === "following" ? "/post?feed=following" : "/post";
+      const url =
+        tab === "following"
+          ? "/post?feed=following"
+          : tab === "interests"
+          ? "/post?feed=interests"
+          : "/post";
       const res = await axiosInstance.get<Tweet[]>(url);
       const data = res.data || [];
 
@@ -140,15 +147,27 @@ const Feed = ({ onUserClick }: FeedProps) => {
         <Tabs
           value={activeTab}
           onValueChange={(val) =>
-            setActiveTab(val === "following" ? "following" : "foryou")
+            setActiveTab(
+              val === "following"
+                ? "following"
+                : val === "interests"
+                ? "interests"
+                : "foryou"
+            )
           }
         >
-          <TabsList className="grid w-full grid-cols-2 bg-transparent border-b border-border rounded-none h-11 p-0">
+          <TabsList className="grid w-full grid-cols-3 bg-transparent border-b border-border rounded-none h-11 p-0">
             <TabsTrigger
               value="foryou"
               className="rounded-none h-full data-[state=active]:bg-transparent data-[state=active]:text-[#00B8FF] data-[state=active]:border-b-2 data-[state=active]:border-[#00B8FF] data-[state=active]:shadow-none font-semibold"
             >
               For you
+            </TabsTrigger>
+            <TabsTrigger
+              value="interests"
+              className="rounded-none h-full data-[state=active]:bg-transparent data-[state=active]:text-[#00B8FF] data-[state=active]:border-b-2 data-[state=active]:border-[#00B8FF] data-[state=active]:shadow-none font-semibold"
+            >
+              Interests
             </TabsTrigger>
             <TabsTrigger
               value="following"

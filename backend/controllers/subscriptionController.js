@@ -1,5 +1,6 @@
 import Subscription from "../modals/Subscription.js";
-import { SUBSCRIPTION_PLANS } from "../services/paymentService.js";
+import { SUBSCRIPTION_PLANS, getAllPlans } from "../services/paymentService.js";
+import { getPlanMonthlyLimit } from "../services/planService.js";
 
 export const getMySubscription = async (req, res) => {
   try {
@@ -8,10 +9,12 @@ export const getMySubscription = async (req, res) => {
     });
 
     if (!subscription) {
+      const tier = (req.currentUser.subscription || "free").toUpperCase();
+      const tweetLimit = await getPlanMonthlyLimit(tier);
       return res.json({
         userId: req.currentUser._id,
-        plan: (req.currentUser.subscription || "free").toUpperCase(),
-        tweetLimit: 1,
+        plan: tier,
+        tweetLimit,
         tweetsUsed: req.currentUser.tweetsThisMonth || 0,
         status: "ACTIVE",
         startDate: null,
@@ -19,12 +22,20 @@ export const getMySubscription = async (req, res) => {
       });
     }
 
-    return res.json(subscription);
+    return res.json({
+      ...subscription.toObject(),
+      tweetsUsed: req.currentUser.tweetsThisMonth ?? subscription.tweetsUsed ?? 0,
+    });
   } catch (err) {
     return res.status(500).json({ error: "Failed to fetch subscription" });
   }
 };
 
-export const listPlans = (req, res) => {
-  return res.json(Object.values(SUBSCRIPTION_PLANS));
+export const listPlans = async (req, res) => {
+  try {
+    const plans = await getAllPlans();
+    return res.json(plans);
+  } catch {
+    return res.json(Object.values(SUBSCRIPTION_PLANS));
+  }
 };

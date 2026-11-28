@@ -6,38 +6,20 @@ import User from "../modals/user.js";
 import { generateInvoice } from "../utils/invoiceGenerator.js";
 import sendInvoiceMail from "../utils/sendInvoiceMail.js";
 import { isMailerConfigured } from "../config/mailer.js";
+import {
+  DEFAULT_SUBSCRIPTION_PLANS,
+  getAllPlans,
+  resolvePlanFromDb,
+} from "./planService.js";
 
-export const SUBSCRIPTION_PLANS = {
-  BRONZE: {
-    name: "BRONZE",
-    label: "Bronze",
-    priceInr: 100,
-    amountPaise: 10000,
-    tweetLimit: 3,
-    durationDays: 30,
-  },
-  SILVER: {
-    name: "SILVER",
-    label: "Silver",
-    priceInr: 300,
-    amountPaise: 30000,
-    tweetLimit: 5,
-    durationDays: 30,
-  },
-  GOLD: {
-    name: "GOLD",
-    label: "Gold",
-    priceInr: 1000,
-    amountPaise: 100000,
-    tweetLimit: -1,
-    durationDays: 30,
-  },
-};
+export const SUBSCRIPTION_PLANS = DEFAULT_SUBSCRIPTION_PLANS;
 
 export function resolvePlan(planInput) {
   const key = typeof planInput === "string" ? planInput.trim().toUpperCase() : "";
   return SUBSCRIPTION_PLANS[key] || null;
 }
+
+export { getAllPlans };
 
 function timingSafeEqualHex(a, b) {
   if (!a || !b || typeof a !== "string" || typeof b !== "string") return false;
@@ -100,7 +82,7 @@ export function verifyRazorpayWebhookSignature({
  * and records a CREATED Transaction document in MongoDB.
  */
 export async function createRazorpayOrder({ user, planName }) {
-  const selectedPlan = resolvePlan(planName);
+  const selectedPlan = (await resolvePlanFromDb(planName)) || resolvePlan(planName);
   if (!selectedPlan) {
     const err = new Error("Invalid subscription plan selected");
     err.statusCode = 400;
@@ -150,7 +132,7 @@ async function activateUserSubscription({
   razorpayOrderId,
   razorpayPaymentId,
 }) {
-  const selectedPlan = resolvePlan(plan);
+  const selectedPlan = (await resolvePlanFromDb(plan)) || resolvePlan(plan);
   if (!selectedPlan) {
     throw new Error("Invalid subscription plan");
   }
@@ -178,6 +160,18 @@ async function activateUserSubscription({
     { upsert: true, new: true }
   );
 
+  const existingUser = await User.findById(userId);
+  const badgeUpdate = {};
+  if (selectedPlan.name === "GOLD" && existingUser?.verifiedBadge === "none") {
+    badgeUpdate.verifiedBadge = "gold";
+  } else if (
+    selectedPlan.name !== "GOLD" &&
+    existingUser?.verifiedBadge === "gold" &&
+    !existingUser?.isVerified
+  ) {
+    badgeUpdate.verifiedBadge = "none";
+  }
+
   const updatedUser = await User.findByIdAndUpdate(
     userId,
     {
@@ -185,6 +179,7 @@ async function activateUserSubscription({
         subscription: selectedPlan.name.toLowerCase(),
         tweetsThisMonth: 0,
         subscriptionExpiry: endDate,
+        ...badgeUpdate,
       },
     },
     { new: true }

@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
-import { ShieldCheck, Zap, Globe, Crown } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import { ShieldCheck, Zap, Globe, Crown, Sparkles } from "lucide-react";
 import { Button } from "./ui/button";
 import AuthModal from "./Authmodel";
 import { MavixIcon, MavixLogo } from "./MavixLogo";
@@ -10,13 +11,45 @@ import { MobileSplashOverlay } from "./MavixSplash";
 import { useAuth } from "@/context/AuthContext";
 import Feed from "./Feed";
 import { useRouter } from "next/navigation";
-import { MAVIX_BRAND } from "@/lib/brand";
+import axiosInstance from "@/lib/axios";
+import {
+  DEFAULT_SITE_CONTENT,
+  SiteContentData,
+} from "@/lib/siteContent";
+
+function renderFeatureIcon(icon?: string) {
+  switch (icon) {
+    case "zap":
+      return <Zap className="h-4 w-4 text-[#00B8FF] shrink-0" />;
+    case "shield":
+      return <ShieldCheck className="h-4 w-4 text-[#00B8FF] shrink-0" />;
+    case "globe":
+      return <Globe className="h-4 w-4 text-[#7047FF] shrink-0" />;
+    case "crown":
+      return <Crown className="h-4 w-4 text-[#7047FF] shrink-0" />;
+    default:
+      return <Sparkles className="h-4 w-4 text-[#00B8FF] shrink-0" />;
+  }
+}
 
 export default function LandingPage() {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "signup">("signup");
+  const [siteContent, setSiteContent] =
+    useState<SiteContentData>(DEFAULT_SITE_CONTENT);
   const { user, googlesignin } = useAuth();
   const router = useRouter();
+
+  useEffect(() => {
+    axiosInstance
+      .get<SiteContentData>("/api/content")
+      .then((res) => {
+        if (res.data) {
+          setSiteContent({ ...DEFAULT_SITE_CONTENT, ...res.data });
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const openAuthModal = (mode: "login" | "signup") => {
     setAuthMode(mode);
@@ -34,7 +67,21 @@ export default function LandingPage() {
       {/* Top Navigation Strip */}
       <header className="relative z-20 w-full max-w-7xl mx-auto px-6 sm:px-10 pt-5 flex items-center justify-between">
         <MavixLogo layout="horizontal" size="sm" variant="gradient" />
-        <ThemeToggle />
+        <div className="flex items-center gap-4">
+          <Link
+            href="/about"
+            className="text-sm font-medium text-muted-foreground hover:text-[#00B8FF] transition-colors hidden sm:inline"
+          >
+            About
+          </Link>
+          <Link
+            href="/subscription"
+            className="text-sm font-medium text-muted-foreground hover:text-[#00B8FF] transition-colors hidden sm:inline"
+          >
+            Plans
+          </Link>
+          <ThemeToggle />
+        </div>
       </header>
 
       {/* Main Split Hero */}
@@ -44,16 +91,29 @@ export default function LandingPage() {
           <div className="space-y-8">
             <div className="space-y-3">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-[#00B8FF]/30 bg-[#00B8FF]/10 text-[#00B8FF] text-xs font-semibold tracking-wide">
-                <span>{MAVIX_BRAND.taglines.secondary}</span>
+                <span>{siteContent.secondaryTagline}</span>
               </div>
 
               <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-[1.08] text-foreground">
-                Welcome to{" "}
-                <span className="mavix-gradient-text">{MAVIX_BRAND.name}</span>
+                {siteContent.heroHeadline.includes(siteContent.brandName) ? (
+                  <>
+                    {siteContent.heroHeadline.split(siteContent.brandName)[0]}
+                    <span className="mavix-gradient-text">
+                      {siteContent.brandName}
+                    </span>
+                  </>
+                ) : (
+                  <span className="mavix-gradient-text">
+                    {siteContent.heroHeadline}
+                  </span>
+                )}
               </h1>
 
               <p className="text-lg sm:text-xl font-semibold text-muted-foreground tracking-wide">
-                {MAVIX_BRAND.taglines.primary}
+                {siteContent.primaryTagline}
+              </p>
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                {siteContent.heroDescription}
               </p>
             </div>
 
@@ -61,7 +121,12 @@ export default function LandingPage() {
               <Button
                 variant="outline"
                 className="w-full py-3 rounded-full border-border bg-card hover:bg-accent hover:border-[#00B8FF]/60 text-foreground font-semibold text-base h-12 shadow-sm transition-all"
-                onClick={googlesignin}
+                onClick={async () => {
+                  const res = await googlesignin();
+                  if (res && !res.profileCompleted) {
+                    router.push("/onboarding");
+                  }
+                }}
               >
                 <svg
                   className="h-5 w-5 mr-2 shrink-0"
@@ -120,19 +185,27 @@ export default function LandingPage() {
                 Log In
               </Button>
 
-              <button
-                type="button"
-                onClick={() => router.push("/forgot-password")}
-                className="flex items-center justify-center gap-2 text-[#00B8FF] hover:text-[#7047FF] text-sm font-medium w-full transition-colors cursor-pointer"
-              >
-                Forgot Password?
-              </button>
+              <div className="flex items-center justify-between text-sm">
+                <button
+                  type="button"
+                  onClick={() => router.push("/forgot-password")}
+                  className="text-[#00B8FF] hover:text-[#7047FF] font-medium transition-colors cursor-pointer"
+                >
+                  Forgot Password?
+                </button>
+                <Link
+                  href="/signup"
+                  className="text-muted-foreground hover:text-foreground font-medium transition-colors"
+                >
+                  Full signup page →
+                </Link>
+              </div>
             </div>
           </div>
         </div>
 
         {/* Right side — Brand Horizon Showcase */}
-        <div className="w-full max-w-md lg:max-w-lg lg:flex-1 order-1 lg:order-2">
+        <div className="w-full max-w-md lg:max-w-lg lg:flex-1 order-1 lg:order-2 space-y-4">
           <div className="relative rounded-3xl border border-border bg-card/70 backdrop-blur-xl p-8 sm:p-12 flex flex-col items-center justify-center text-center overflow-hidden shadow-2xl">
             <div
               aria-hidden="true"
@@ -143,7 +216,7 @@ export default function LandingPage() {
               className="pointer-events-none absolute -bottom-24 left-1/2 -translate-x-1/2 h-40 w-[135%] rounded-[100%] border-t border-[#00B8FF]/45 shadow-[0_-12px_50px_rgba(0,184,255,0.28)]"
             />
 
-            <div className="relative z-10 flex flex-col items-center gap-5 py-4 lg:py-10">
+            <div className="relative z-10 flex flex-col items-center gap-5 py-4 lg:py-8">
               <div className="relative">
                 <div
                   aria-hidden="true"
@@ -156,12 +229,15 @@ export default function LandingPage() {
                 />
               </div>
 
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <p className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
-                  {MAVIX_BRAND.name}
+                  {siteContent.brandName}
                 </p>
                 <p className="text-xs sm:text-sm font-medium tracking-[0.18em] uppercase text-muted-foreground">
-                  Connect · Share · Explore
+                  {siteContent.primaryTagline}
+                </p>
+                <p className="text-xs text-muted-foreground max-w-sm pt-2">
+                  {siteContent.mission}
                 </p>
               </div>
             </div>
@@ -169,24 +245,33 @@ export default function LandingPage() {
         </div>
       </div>
 
-      {/* Bottom Trust / Feature Strip */}
+      {/* Bottom Trust / Feature Strip + Dynamic Footer */}
       <footer className="relative z-10 border-t border-border bg-card/40 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-6 sm:px-10 py-4 grid grid-cols-2 lg:grid-cols-4 gap-4 text-xs sm:text-sm font-medium text-muted-foreground">
-          <div className="flex items-center justify-center lg:justify-start gap-2">
-            <Zap className="h-4 w-4 text-[#00B8FF] shrink-0" />
-            <span>Fast &amp; Secure</span>
-          </div>
-          <div className="flex items-center justify-center lg:justify-start gap-2">
-            <ShieldCheck className="h-4 w-4 text-[#00B8FF] shrink-0" />
-            <span>Privacy First</span>
-          </div>
-          <div className="flex items-center justify-center lg:justify-start gap-2">
-            <Globe className="h-4 w-4 text-[#7047FF] shrink-0" />
-            <span>Global Community</span>
-          </div>
-          <div className="flex items-center justify-center lg:justify-start gap-2">
-            <Crown className="h-4 w-4 text-[#7047FF] shrink-0" />
-            <span>Premium Experience</span>
+          {siteContent.features.slice(0, 4).map((feat, idx) => (
+            <div
+              key={`${feat.title}-${idx}`}
+              className="flex items-center justify-center lg:justify-start gap-2"
+            >
+              {renderFeatureIcon(feat.icon)}
+              <span>{feat.title}</span>
+            </div>
+          ))}
+        </div>
+
+        <div className="border-t border-border/60 max-w-7xl mx-auto px-6 sm:px-10 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
+          <span>{siteContent.footerText}</span>
+          <div className="flex flex-wrap items-center gap-4">
+            <span>{siteContent.contactEmail}</span>
+            {siteContent.footerLinks.map((lnk) => (
+              <Link
+                key={lnk.href}
+                href={lnk.href}
+                className="hover:text-[#00B8FF] transition-colors"
+              >
+                {lnk.label}
+              </Link>
+            ))}
           </div>
         </div>
       </footer>

@@ -13,7 +13,11 @@ import {
   LogOut,
   Globe,
   Feather,
+  ShieldAlert,
+  Info,
+  Crown,
 } from "lucide-react";
+import Link from "next/link";
 
 import {
   DropdownMenu,
@@ -27,6 +31,7 @@ import { Button } from "../ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import { MavixIcon, MavixLogo } from "../MavixLogo";
 import ThemeToggle from "../ThemeToggle";
+import UserBadge from "../UserBadge";
 
 import { useAuth } from "@/context/AuthContext";
 import { useTranslation } from "react-i18next";
@@ -47,7 +52,8 @@ export default function Sidebar({
   const { user, logout } = useAuth();
   const { t } = useTranslation();
 
-  const userPhone = (user as any)?.phone ?? "8928446584";
+  const userPhone = user?.phone || "";
+  const isAdmin = Boolean(user?.isAdmin || user?.role === "admin");
 
   const [showOtp, setShowOtp] = useState(false);
   const [selectedLanguage, setSelectedLanguage] = useState("");
@@ -159,6 +165,38 @@ export default function Sidebar({
               </li>
             );
           })}
+
+          <li>
+            <Link
+              href="/subscription"
+              className="flex items-center justify-center lg:justify-start text-lg py-3.5 px-3 lg:px-4 rounded-full font-medium text-foreground hover:bg-accent hover:text-[#00B8FF] transition-colors"
+            >
+              <Crown className="h-6 w-6 lg:mr-4 text-amber-400" />
+              <span className="hidden lg:inline">Premium</span>
+            </Link>
+          </li>
+
+          <li>
+            <Link
+              href="/about"
+              className="flex items-center justify-center lg:justify-start text-lg py-3.5 px-3 lg:px-4 rounded-full font-medium text-foreground hover:bg-accent hover:text-[#00B8FF] transition-colors"
+            >
+              <Info className="h-6 w-6 lg:mr-4" />
+              <span className="hidden lg:inline">About Mavix</span>
+            </Link>
+          </li>
+
+          {isAdmin && (
+            <li>
+              <Link
+                href="/admin"
+                className="flex items-center justify-center lg:justify-start text-lg py-3.5 px-3 lg:px-4 rounded-full font-semibold text-[#7047FF] hover:bg-[#7047FF]/10 transition-colors"
+              >
+                <ShieldAlert className="h-6 w-6 lg:mr-4" />
+                <span className="hidden lg:inline">Admin</span>
+              </Link>
+            </li>
+          )}
         </ul>
 
         {/* POST BUTTON */}
@@ -248,8 +286,9 @@ export default function Sidebar({
                 </Avatar>
 
                 <div className="hidden lg:block flex-1 text-left min-w-0">
-                  <div className="text-foreground font-semibold truncate">
-                    {user?.displayName}
+                  <div className="flex items-center gap-1 text-foreground font-semibold truncate">
+                    <span className="truncate">{user?.displayName}</span>
+                    <UserBadge user={user} />
                   </div>
                   <div className="text-muted-foreground text-sm truncate">
                     @{user?.username}

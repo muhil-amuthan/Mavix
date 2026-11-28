@@ -29,8 +29,10 @@ export default function ForgotPasswordPage() {
         await sendPasswordResetEmail(auth, trimmed);
       }
 
-      const API =
-        process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:5001";
+      const API = process.env.NEXT_PUBLIC_BACKEND_URL?.trim().replace(/\/+$/, "") || "";
+      if (!API) {
+        throw new Error("NEXT_PUBLIC_BACKEND_URL is not configured.");
+      }
       const res = await fetch(`${API}/api/auth/forgot-password`, {
         method: "POST",
         headers: {

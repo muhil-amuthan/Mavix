@@ -11,6 +11,7 @@ import Feed from "../Feed";
 import ThemeToggle from "../ThemeToggle";
 import { MavixLogo } from "../MavixLogo";
 import { MavixLoadingScreen, MobileSplashOverlay } from "../MavixSplash";
+import OnboardingView from "../OnboardingView";
 import axiosInstance from "@/lib/axios";
 
 const Mainlayout = ({ children }: { children: React.ReactNode }) => {
@@ -42,6 +43,11 @@ const Mainlayout = ({ children }: { children: React.ReactNode }) => {
   // If user is not logged in → show children (landing / login / signup pages)
   if (!user) {
     return <>{children}</>;
+  }
+
+  // Enforce onboarding completion (username, phone, >=2 interests) for all accounts
+  if (!user.profileCompleted) {
+    return <OnboardingView />;
   }
 
   const handleNavigate = (page: string) => {
@@ -133,6 +139,11 @@ const Mainlayout = ({ children }: { children: React.ReactNode }) => {
 
       {/* Center Column */}
       <main className="flex-1 w-full max-w-2xl md:border-r border-border pb-20 md:pb-0">
+        {user.accountStatus === "suspended" && (
+          <div className="bg-destructive/15 border-b border-destructive/40 px-4 py-3 text-destructive text-sm font-medium">
+            Your Mavix account is currently suspended. Posting, commenting, and uploads are disabled.
+          </div>
+        )}
         {renderMainContent()}
       </main>
 

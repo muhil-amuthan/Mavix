@@ -43,6 +43,26 @@ export default async function requireAuthUser(req, res, next) {
 }
 
 /**
+ * Rejects requests from suspended or deactivated accounts after `requireAuthUser`.
+ */
+export function requireActiveUser(req, res, next) {
+  if (!req.currentUser) {
+    return res.status(401).json({ error: "Authentication required" });
+  }
+  if (req.currentUser.accountStatus === "suspended") {
+    return res.status(403).json({
+      error: "Your account is currently suspended. Contact Mavix support.",
+    });
+  }
+  if (req.currentUser.accountStatus === "deactivated") {
+    return res.status(403).json({
+      error: "Your account is deactivated.",
+    });
+  }
+  next();
+}
+
+/**
  * Optional auth helper: populates `req.currentUser` when a valid Bearer token
  * is sent, otherwise continues with `req.currentUser = null`.
  */

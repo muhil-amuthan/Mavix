@@ -6,6 +6,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { Button } from "./ui/button";
 import { Card, CardContent } from "./ui/card";
 import LoadingSpinner from "./loading-spinner";
+import UserBadge from "./UserBadge";
 import axiosInstance from "@/lib/axios";
 
 interface NotificationItem {
@@ -18,6 +19,10 @@ interface NotificationItem {
     username: string;
     displayName: string;
     avatar: string;
+    isVerified?: boolean;
+    verifiedBadge?: string;
+    subscription?: string;
+    hasGoldBadge?: boolean;
   };
   tweet?: {
     _id: string;
@@ -193,6 +198,7 @@ export default function NotificationsPage({
                     <span className="font-bold text-foreground hover:text-[#00B8FF] hover:underline">
                       {item.sender?.displayName || "Someone"}
                     </span>
+                    <UserBadge user={item.sender} />
                     <span className="text-muted-foreground text-sm">
                       {renderLabel(item)}
                     </span>

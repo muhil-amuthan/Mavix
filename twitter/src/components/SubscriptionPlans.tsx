@@ -14,19 +14,19 @@ export default function SubscriptionPlans() {
       name: "BRONZE",
       title: "Bronze",
       price: "₹100 / month",
-      tweets: "3 tweets",
+      tweets: "3 posts / month • Image & audio uploads",
     },
     {
       name: "SILVER",
       title: "Silver",
       price: "₹300 / month",
-      tweets: "5 tweets",
+      tweets: "5 posts / month • All Bronze features",
     },
     {
       name: "GOLD",
       title: "Gold",
-      price: "₹1000 / month",
-      tweets: "Unlimited tweets",
+      price: "₹1,000 / month",
+      tweets: "Unlimited posts • Gold profile badge",
     },
   ];
 

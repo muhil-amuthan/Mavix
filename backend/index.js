@@ -13,10 +13,14 @@ import paymentRoutes from "./routes/paymentRoutes.js";
 import subscriptionRoutes from "./routes/subscriptionRoutes.js";
 
 import authRoutes from "./routes/authRoutes.js";
-import socialRoutes from "./routes/socialRoutes.js";
+import socialRoutes, { serializeTweetDoc } from "./routes/socialRoutes.js";
 import mediaRoutes from "./routes/mediaRoutes.js";
+import adminRoutes from "./routes/adminRoutes.js";
 import verifyFirebaseToken from "./middlewares/verifyFirebaseToken.js";
-import requireAuthUser, { optionalAuthUser } from "./middlewares/requireAuthUser.js";
+import requireAuthUser, {
+  optionalAuthUser,
+  requireActiveUser,
+} from "./middlewares/requireAuthUser.js";
 import { createNotification } from "./utils/createNotification.js";
 import { isCloudinaryConfigured } from "./config/cloudinary.js";
 import { isMailerConfigured } from "./config/mailer.js";
@@ -24,6 +28,16 @@ import { isRazorpayConfigured, isTestModeKey } from "./config/razorpay.js";
 import { razorpayWebhookController } from "./controllers/paymentController.js";
 import { sendWelcomeSecurityEmail } from "./services/emailService.js";
 import { isOwnedPublicId } from "./services/mediaService.js";
+import { getPlanMonthlyLimit } from "./services/planService.js";
+import {
+  formatSafeUser,
+  isProfileComplete,
+} from "./utils/userSerializer.js";
+import {
+  validateUsername,
+  validateAndNormalizePhone,
+  validateInterests,
+} from "./utils/validation.js";
 
 import User from "./modals/user.js";
 import Tweet from "./modals/Tweet.js";
@@ -46,15 +60,20 @@ app.use(express.json());
 
 /* ---------------- CORS ---------------- */
 
+const extraOrigins = String(process.env.ALLOWED_ORIGINS || "")
+  .split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
+
 const allowedOrigins = [
   "http://localhost:3000",
   "http://localhost:3001",
+  ...extraOrigins,
 ];
 
 app.use(
   cors({
     origin: (origin, callback) => {
-
       if (!origin) return callback(null, true);
 
       if (
@@ -79,6 +98,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/payment", paymentRoutes);
 app.use("/api/subscription", subscriptionRoutes);
 app.use("/api/media", mediaRoutes);
+app.use("/api/admin", adminRoutes);
 app.use("/api", socialRoutes);
 
 /* ---------------- KEYWORDS ---------------- */
@@ -144,6 +164,10 @@ mongoose.connect(MONGO_URI)
   });
 
 
+function escapeRegex(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 /* ---------------- USER ROUTES ---------------- */
 
 app.post("/register", verifyFirebaseToken, async (req, res) => {
@@ -166,22 +190,69 @@ app.post("/register", verifyFirebaseToken, async (req, res) => {
       });
     }
 
-    const rawUsername =
-      typeof req.body.username === "string" && req.body.username.trim()
-        ? req.body.username.trim()
-        : email.split("@")[0];
+    const isGoogleProvider = provider === "google.com";
+    let username = "";
+    let phone = "";
+    let interests = [];
+    let onboardingCompleted = false;
 
-    let username = rawUsername;
-    const usernameTaken = await User.findOne({ username });
-    if (usernameTaken) {
-      if (provider === "google.com") {
-        username = `${rawUsername}_${uid.slice(0, 5)}`;
-      } else {
+    if (isGoogleProvider) {
+      const baseCandidate =
+        typeof req.body.username === "string" && req.body.username.trim()
+          ? req.body.username.trim().replace(/^@+/, "").toLowerCase().replace(/[^a-z0-9_]/g, "")
+          : email.split("@")[0].toLowerCase().replace(/[^a-z0-9_]/g, "");
+
+      let candidate = baseCandidate.slice(0, 14);
+      if (candidate.length < 3) candidate = `mavix_${uid.slice(0, 6).toLowerCase()}`;
+
+      const taken = await User.findOne({
+        username: new RegExp(`^${escapeRegex(candidate)}$`, "i"),
+      }).select("_id");
+
+      username = taken
+        ? `${candidate.slice(0, 12)}_${uid.slice(0, 5).toLowerCase()}`
+        : candidate;
+
+      const maybePhone = req.body.phone ? validateAndNormalizePhone(req.body.phone) : null;
+      const maybeInterests = req.body.interests
+        ? validateInterests(req.body.interests, { minRequired: 2 })
+        : null;
+      if (maybePhone?.valid && maybeInterests?.valid) {
+        phone = maybePhone.normalized;
+        interests = maybeInterests.interests;
+        onboardingCompleted = true;
+      }
+    } else {
+      const uCheck = validateUsername(req.body.username || email.split("@")[0]);
+      if (!uCheck.valid) {
+        return res.status(400).json({ error: uCheck.error });
+      }
+      username = uCheck.normalized;
+
+      const usernameTaken = await User.findOne({
+        username: new RegExp(`^${escapeRegex(username)}$`, "i"),
+      }).select("_id");
+      if (usernameTaken) {
         return res.status(409).json({
           error: "Username is already taken",
           code: "USERNAME_EXISTS",
         });
       }
+
+      const phoneCheck = validateAndNormalizePhone(req.body.phone);
+      if (!phoneCheck.valid) {
+        return res.status(400).json({ error: phoneCheck.error });
+      }
+      phone = phoneCheck.normalized;
+
+      const interestsCheck = validateInterests(req.body.interests, {
+        minRequired: 2,
+      });
+      if (!interestsCheck.valid) {
+        return res.status(400).json({ error: interestsCheck.error });
+      }
+      interests = interestsCheck.interests;
+      onboardingCompleted = true;
     }
 
     const displayName =
@@ -204,6 +275,14 @@ app.post("/register", verifyFirebaseToken, async (req, res) => {
       displayName,
       avatar,
       email,
+      phone,
+      phoneVerified: false, // Never mark verified until OTP succeeds
+      interests,
+      onboardingCompleted,
+      role: "user",
+      isVerified: false,
+      verifiedBadge: "none",
+      accountStatus: "active",
       password: hashedPassword,
       bio: typeof req.body.bio === "string" ? req.body.bio.slice(0, 160) : "",
       location: typeof req.body.location === "string" ? req.body.location : "",
@@ -228,7 +307,7 @@ app.post("/register", verifyFirebaseToken, async (req, res) => {
     }
 
     const safeUser = await User.findById(user._id).select("-password");
-    return res.status(201).json(safeUser);
+    return res.status(201).json(formatSafeUser(safeUser));
   } catch (error) {
     if (error?.code === 11000) {
       return res.status(409).json({
@@ -242,51 +321,182 @@ app.post("/register", verifyFirebaseToken, async (req, res) => {
   }
 });
 
-app.get("/loggedinuser", async (req, res) => {
+/**
+ * POST /api/auth/google-sync
+ * Finds existing MongoDB account by verified Firebase UID/email (linking UID if missing)
+ * or creates a new Google user with onboardingCompleted: false. Never duplicates email.
+ */
+app.post("/api/auth/google-sync", verifyFirebaseToken, async (req, res) => {
   try {
-    const { email } = req.query;
-
+    const { uid, email, name, picture } = req.firebaseUser;
     if (!email) {
-      return res.status(400).json({ error: "Email required" });
+      return res.status(400).json({ error: "Verified Google account must have an email" });
     }
 
-    const user = await User.findOne({
-      email: String(email).trim().toLowerCase(),
+    let existing = await User.findOne({
+      $or: [{ firebaseUid: uid }, { email }],
     }).select("-password");
+
+    if (existing) {
+      if (!existing.firebaseUid) {
+        existing.firebaseUid = uid;
+        await existing.save();
+      }
+      return res.status(200).json(formatSafeUser(existing));
+    }
+
+    let base = email
+      .split("@")[0]
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, "")
+      .slice(0, 14);
+    if (base.length < 3) base = `mavix_${uid.slice(0, 6).toLowerCase()}`;
+
+    const taken = await User.findOne({
+      username: new RegExp(`^${escapeRegex(base)}$`, "i"),
+    }).select("_id");
+    const username = taken
+      ? `${base.slice(0, 12)}_${uid.slice(0, 5).toLowerCase()}`
+      : base;
+
+    const randomSecret = crypto.randomBytes(32).toString("hex");
+    const hashedPassword = await bcrypt.hash(randomSecret, 10);
+
+    const newUser = await User.create({
+      firebaseUid: uid,
+      username,
+      displayName: name || username,
+      avatar:
+        picture ||
+        "https://images.pexels.com/photos/1139743/pexels-photo-1139743.jpeg",
+      email,
+      phone: "",
+      phoneVerified: false,
+      interests: [],
+      onboardingCompleted: false,
+      role: "user",
+      isVerified: false,
+      verifiedBadge: "none",
+      accountStatus: "active",
+      password: hashedPassword,
+    });
+
+    const safe = await User.findById(newUser._id).select("-password");
+    return res.status(201).json(formatSafeUser(safe));
+  } catch (error) {
+    if (error?.code === 11000) {
+      const recovered = await User.findOne({
+        email: req.firebaseUser.email,
+      }).select("-password");
+      if (recovered) return res.status(200).json(formatSafeUser(recovered));
+    }
+    return res.status(500).json({ error: error.message });
+  }
+});
+
+app.get("/loggedinuser", verifyFirebaseToken, async (req, res) => {
+  try {
+    const { uid, email } = req.firebaseUser;
+    const query = email
+      ? { $or: [{ firebaseUid: uid }, { email }] }
+      : { firebaseUid: uid };
+
+    const user = await User.findOne(query).select("-password");
 
     if (!user) {
       return res.status(404).json({ error: "User not found" });
     }
 
-    res.status(200).json(user);
+    if (!user.firebaseUid && uid) {
+      user.firebaseUid = uid;
+      await user.save();
+    }
+
+    res.status(200).json(formatSafeUser(user));
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
 });
 
-app.patch("/userupdate/:email", requireAuthUser, async (req, res) => {
-  try {
-    const email = String(req.params.email).trim().toLowerCase();
+const PRIVILEGED_PROFILE_FIELDS = [
+  "subscription",
+  "subscriptionExpiry",
+  "tweetsThisMonth",
+  "role",
+  "isAdmin",
+  "isVerified",
+  "verifiedBadge",
+  "accountStatus",
+  "firebaseUid",
+  "email",
+  "phoneVerified",
+  "onboardingCompleted",
+];
 
-    if (req.currentUser.email !== email) {
-      return res
-        .status(403)
-        .json({ error: "You can only update your own profile" });
+async function handleSelfProfileUpdate(req, res) {
+  try {
+    for (const forbidden of PRIVILEGED_PROFILE_FIELDS) {
+      if (req.body?.[forbidden] !== undefined) {
+        return res.status(403).json({
+          error: `You are not permitted to modify '${forbidden}' directly`,
+        });
+      }
     }
 
-    const allowedFields = [
-      "displayName",
-      "bio",
-      "location",
-      "website",
-      "avatar",
-      "notificationsEnabled",
-    ];
     const updates = {};
-    for (const key of allowedFields) {
+    const stringFields = ["displayName", "bio", "location", "website", "avatar"];
+    for (const key of stringFields) {
       if (req.body[key] !== undefined) {
-        updates[key] = req.body[key];
+        if (typeof req.body[key] !== "string") {
+          return res.status(400).json({ error: `${key} must be a string` });
+        }
+        updates[key] =
+          key === "bio" ? req.body[key].trim().slice(0, 160) : req.body[key].trim();
       }
+    }
+
+    if (updates.displayName !== undefined && updates.displayName.length < 2) {
+      return res
+        .status(400)
+        .json({ error: "Full name must be at least 2 characters" });
+    }
+
+    if (req.body.username !== undefined) {
+      const uCheck = validateUsername(req.body.username);
+      if (!uCheck.valid) {
+        return res.status(400).json({ error: uCheck.error });
+      }
+      const conflict = await User.findOne({
+        username: new RegExp(`^${escapeRegex(uCheck.normalized)}$`, "i"),
+        _id: { $ne: req.currentUser._id },
+      }).select("_id");
+      if (conflict) {
+        return res.status(409).json({ error: "Username is already taken" });
+      }
+      updates.username = uCheck.normalized;
+    }
+
+    if (req.body.phone !== undefined) {
+      const phoneCheck = validateAndNormalizePhone(req.body.phone);
+      if (!phoneCheck.valid) {
+        return res.status(400).json({ error: phoneCheck.error });
+      }
+      updates.phone = phoneCheck.normalized;
+      if (phoneCheck.normalized !== req.currentUser.phone) {
+        updates.phoneVerified = false;
+      }
+    }
+
+    if (req.body.interests !== undefined) {
+      const iCheck = validateInterests(req.body.interests, { minRequired: 2 });
+      if (!iCheck.valid) {
+        return res.status(400).json({ error: iCheck.error });
+      }
+      updates.interests = iCheck.interests;
+    }
+
+    if (req.body.notificationsEnabled !== undefined) {
+      updates.notificationsEnabled = Boolean(req.body.notificationsEnabled);
     }
 
     const updatedUser = await User.findByIdAndUpdate(
@@ -299,10 +509,25 @@ app.patch("/userupdate/:email", requireAuthUser, async (req, res) => {
       return res.status(404).json({ error: "User not found" });
     }
 
-    res.status(200).json(updatedUser);
+    return res.status(200).json(formatSafeUser(updatedUser));
   } catch (error) {
-    res.status(400).send({ error: error.message });
+    if (error?.code === 11000) {
+      return res.status(409).json({ error: "Username is already taken" });
+    }
+    return res.status(400).send({ error: error.message });
   }
+}
+
+app.patch("/api/users/me", requireAuthUser, requireActiveUser, handleSelfProfileUpdate);
+
+app.patch("/userupdate/:email", requireAuthUser, requireActiveUser, async (req, res) => {
+  const email = String(req.params.email).trim().toLowerCase();
+  if (req.currentUser.email !== email) {
+    return res
+      .status(403)
+      .json({ error: "You can only update your own profile" });
+  }
+  return handleSelfProfileUpdate(req, res);
 });
 
 app.patch("/user/notifications/:email", requireAuthUser, async (req, res) => {
@@ -334,12 +559,21 @@ app.patch("/user/notifications/:email", requireAuthUser, async (req, res) => {
 
 /* ---------------- TWEET ROUTES ---------------- */
 
-app.post("/post", requireAuthUser, async (req, res) => {
+const TWEET_AUTHOR_FIELDS =
+  "_id username displayName avatar isVerified verifiedBadge subscription subscriptionExpiry interests";
+
+app.post("/post", requireAuthUser, requireActiveUser, async (req, res) => {
   try {
     const user = await User.findById(req.currentUser._id);
 
     if (!user) {
       return res.status(404).json({ error: "User not found" });
+    }
+
+    if (!isProfileComplete(user)) {
+      return res.status(403).json({
+        error: "Complete your profile (phone number and at least 2 interests) before posting",
+      });
     }
 
     const content =
@@ -353,13 +587,6 @@ app.post("/post", requireAuthUser, async (req, res) => {
         .json({ error: "Tweet content cannot exceed 200 characters" });
     }
 
-    const planLimits = {
-      free: 1,
-      bronze: 3,
-      silver: 5,
-      gold: -1,
-    };
-
     let activeTier = (user.subscription || "free").toLowerCase();
     if (
       activeTier !== "free" &&
@@ -368,9 +595,13 @@ app.post("/post", requireAuthUser, async (req, res) => {
     ) {
       activeTier = "free";
       user.subscription = "free";
+      if (user.verifiedBadge === "gold" && !user.isVerified) {
+        user.verifiedBadge = "none";
+      }
+      await user.save();
     }
 
-    const monthlyLimit = planLimits[activeTier] ?? 1;
+    const monthlyLimit = await getPlanMonthlyLimit(activeTier);
     if (monthlyLimit !== -1 && user.tweetsThisMonth >= monthlyLimit) {
       return res.status(403).json({
         message: `${activeTier.toUpperCase()} plan allows ${monthlyLimit} tweet${monthlyLimit === 1 ? "" : "s"} per month. Upgrade to Mavix Premium.`,
@@ -407,9 +638,8 @@ app.post("/post", requireAuthUser, async (req, res) => {
     user.tweetsThisMonth += 1;
     await user.save();
 
-    await tweet.populate("author", "-password");
-    res.status(201).send(tweet);
-
+    await tweet.populate("author", TWEET_AUTHOR_FIELDS);
+    res.status(201).send(serializeTweetDoc(tweet));
   } catch (error) {
     res.status(400).send({ error: error.message });
   }
@@ -426,19 +656,41 @@ app.get("/post", optionalAuthUser, async (req, res) => {
       }
       const followingIds = req.currentUser.following || [];
       filter = { author: { $in: followingIds } };
+    } else if (feed === "interests") {
+      if (!req.currentUser) {
+        return res.status(401).json({ error: "Authentication required for Interests feed" });
+      }
+      const myInterests = req.currentUser.interests || [];
+      if (myInterests.length === 0) {
+        return res.status(200).send([]);
+      }
+      const matchingUsers = await User.find({
+        interests: { $in: myInterests },
+        accountStatus: { $ne: "suspended" },
+      }).select("_id");
+      const matchingIds = matchingUsers.map((u) => u._id);
+      const interestRegexes = myInterests.map(
+        (i) => new RegExp(escapeRegex(i.split(" ")[0]), "i")
+      );
+      filter = {
+        $or: [
+          { author: { $in: matchingIds } },
+          ...(interestRegexes.length > 0 ? [{ content: { $in: interestRegexes } }] : []),
+        ],
+      };
     }
 
     const tweets = await Tweet.find(filter)
       .sort({ createdAt: -1 })
-      .populate("author", "-password");
+      .populate("author", TWEET_AUTHOR_FIELDS);
 
-    res.status(200).send(tweets);
+    res.status(200).send(tweets.map(serializeTweetDoc));
   } catch (error) {
     res.status(400).send({ error: error.message });
   }
 });
 
-app.post("/like/:tweetid", requireAuthUser, async (req, res) => {
+app.post("/like/:tweetid", requireAuthUser, requireActiveUser, async (req, res) => {
   try {
     const userId = req.currentUser._id;
 
@@ -471,14 +723,14 @@ app.post("/like/:tweetid", requireAuthUser, async (req, res) => {
       });
     }
 
-    await tweet.populate("author", "-password");
-    res.send(tweet);
+    await tweet.populate("author", TWEET_AUTHOR_FIELDS);
+    res.send(serializeTweetDoc(tweet));
   } catch (error) {
     res.status(400).send({ error: error.message });
   }
 });
 
-app.post("/retweet/:tweetid", requireAuthUser, async (req, res) => {
+app.post("/retweet/:tweetid", requireAuthUser, requireActiveUser, async (req, res) => {
   try {
     const userId = req.currentUser._id;
 
@@ -511,8 +763,8 @@ app.post("/retweet/:tweetid", requireAuthUser, async (req, res) => {
       });
     }
 
-    await tweet.populate("author", "-password");
-    res.send(tweet);
+    await tweet.populate("author", TWEET_AUTHOR_FIELDS);
+    res.send(serializeTweetDoc(tweet));
   } catch (error) {
     res.status(400).send({ error: error.message });
   }

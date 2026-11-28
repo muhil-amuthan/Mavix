@@ -39,6 +39,50 @@ const UserSchema = new mongoose.Schema(
       lowercase: true,
     },
 
+    phone: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
+    phoneVerified: {
+      type: Boolean,
+      default: false,
+    },
+
+    interests: {
+      type: [String],
+      default: [],
+    },
+
+    onboardingCompleted: {
+      type: Boolean,
+      default: false,
+    },
+
+    role: {
+      type: String,
+      enum: ["user", "admin"],
+      default: "user",
+    },
+
+    isVerified: {
+      type: Boolean,
+      default: false,
+    },
+
+    verifiedBadge: {
+      type: String,
+      enum: ["none", "blue", "gold", "admin"],
+      default: "none",
+    },
+
+    accountStatus: {
+      type: String,
+      enum: ["active", "suspended", "deactivated"],
+      default: "active",
+    },
+
     password: {
       type: String,
       required: true,

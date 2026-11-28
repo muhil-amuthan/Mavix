@@ -21,8 +21,10 @@ import {
   MoreHorizontal,
   Pencil,
   Trash2,
+  Flag,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
+import UserBadge from "./UserBadge";
 import axios from "@/lib/axios";
 
 const KEYWORDS = ["cricket", "science"];
@@ -35,6 +37,10 @@ interface Author {
   username: string;
   displayName: string;
   avatar: string;
+  isVerified?: boolean;
+  verifiedBadge?: string;
+  subscription?: string;
+  hasGoldBadge?: boolean;
 }
 
 export interface Tweet {
@@ -175,6 +181,22 @@ export default function TweetCard({
     }
   };
 
+  const handleReportPost = async () => {
+    const reason = window.prompt(
+      "Why are you reporting this post? (e.g. Spam, Harassment, Misinformation)",
+      "Inappropriate content"
+    );
+    if (!reason || !reason.trim()) return;
+    try {
+      await axios.post(`/api/tweets/${tweetState._id}/report`, {
+        reason: reason.trim(),
+      });
+      alert("Post reported for administrator review.");
+    } catch (err: any) {
+      alert(err?.response?.data?.error || "Could not submit report");
+    }
+  };
+
   const toggleComments = async () => {
     const nextState = !showComments;
     setShowComments(nextState);
@@ -255,6 +277,7 @@ export default function TweetCard({
                 >
                   {tweetState.author?.displayName || "Unknown"}
                 </button>
+                <UserBadge user={tweetState.author} />
                 <span className="text-muted-foreground truncate text-sm">
                   @{tweetState.author?.username || "user"}
                 </span>
@@ -265,36 +288,49 @@ export default function TweetCard({
                 )}
               </div>
 
-              {isOwner && (
+              {user && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button
                       variant="ghost"
                       size="sm"
+                      aria-label="Post actions"
                       className="text-muted-foreground hover:text-[#00B8FF] h-8 w-8 p-0 rounded-full"
                     >
                       <MoreHorizontal className="h-4 w-4" />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent className="bg-popover border-border text-popover-foreground">
-                    <DropdownMenuItem
-                      onClick={() => {
-                        setEditContent(tweetState.content);
-                        setIsEditing(true);
-                      }}
-                      className="cursor-pointer hover:bg-accent"
-                    >
-                      <Pencil className="mr-2 h-4 w-4 text-[#00B8FF]" />
-                      Edit
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={handleDelete}
-                      disabled={deleting}
-                      className="cursor-pointer text-destructive hover:bg-accent focus:text-destructive"
-                    >
-                      <Trash2 className="mr-2 h-4 w-4" />
-                      {deleting ? "Deleting..." : "Delete"}
-                    </DropdownMenuItem>
+                    {isOwner ? (
+                      <>
+                        <DropdownMenuItem
+                          onClick={() => {
+                            setEditContent(tweetState.content);
+                            setIsEditing(true);
+                          }}
+                          className="cursor-pointer hover:bg-accent"
+                        >
+                          <Pencil className="mr-2 h-4 w-4 text-[#00B8FF]" />
+                          Edit
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={handleDelete}
+                          disabled={deleting}
+                          className="cursor-pointer text-destructive hover:bg-accent focus:text-destructive"
+                        >
+                          <Trash2 className="mr-2 h-4 w-4" />
+                          {deleting ? "Deleting..." : "Delete"}
+                        </DropdownMenuItem>
+                      </>
+                    ) : (
+                      <DropdownMenuItem
+                        onClick={handleReportPost}
+                        className="cursor-pointer hover:bg-accent"
+                      >
+                        <Flag className="mr-2 h-4 w-4 text-amber-500" />
+                        Report post
+                      </DropdownMenuItem>
+                    )}
                   </DropdownMenuContent>
                 </DropdownMenu>
               )}
@@ -450,7 +486,7 @@ export default function TweetCard({
                           </AvatarFallback>
                         </Avatar>
                         <div className="flex-1 min-w-0">
-                          <div className="flex items-center space-x-2">
+                          <div className="flex items-center space-x-1.5">
                             <button
                               type="button"
                               onClick={() =>
@@ -461,6 +497,7 @@ export default function TweetCard({
                             >
                               {comment.author?.displayName || "User"}
                             </button>
+                            <UserBadge user={comment.author} />
                             <span className="text-muted-foreground">
                               @{comment.author?.username || "user"}
                             </span>
