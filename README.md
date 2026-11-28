@@ -267,7 +267,7 @@ http://localhost:3000
 https://github.com/muhil-amuthan/Mavix
 
 **Frontend:**  
-https://mavix-muhi-aa76lne3i-muhil-amuthans-projects.vercel.app
+https://mavix-muhi.vercel.app
 
 **Backend:**  
 https://mavix-backend-sent.onrender.com
