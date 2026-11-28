@@ -130,6 +130,7 @@ export default function AuthModal({
       setErrors({
         general:
           err?.response?.data?.message ||
+          err?.response?.data?.error ||
           err?.message ||
           "Something went wrong",
       });
@@ -146,7 +147,7 @@ export default function AuthModal({
   // ---------- UI ----------
   return (
     <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <Card className="w-full max-w-md bg-card border-border text-card-foreground shadow-2xl rounded-2xl">
+      <Card className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-card border-border text-card-foreground shadow-2xl rounded-2xl">
         <CardHeader className="relative pb-4">
           <Button
             variant="ghost"
