@@ -2,6 +2,7 @@
 
 import {
   createUserWithEmailAndPassword,
+  deleteUser,
   GoogleAuthProvider,
   onAuthStateChanged,
   signInWithEmailAndPassword,
@@ -234,16 +235,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           localStorage.setItem("twitter-user", JSON.stringify(res.data));
         }
       } catch (backendErr: any) {
-        if (!backendErr?.response) {
-          if (isDev) {
-            console.warn(
-              "Firebase signup succeeded, but backend is unreachable. Using Firebase profile temporarily."
-            );
-          }
-          throw new Error("Mavix could not save your account. Please try again when the service is available.");
-        } else {
-          throw backendErr;
+        // Do not leave a Firebase-only account when MongoDB registration fails.
+        // This keeps Firebase and the application user database consistent.
+        try {
+          await deleteUser(firebaseUser);
+        } catch (cleanupError) {
+          console.error("Could not roll back incomplete Firebase signup:", cleanupError);
         }
+        throw backendErr;
       }
     } catch (err) {
       console.error("Signup error:", err);
