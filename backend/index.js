@@ -166,12 +166,12 @@ app.post("/register", verifyFirebaseToken, async (req, res) => {
       });
     }
 
-    const rawUsername =
+    const phone = typeof req.body.phone === "string" ? req.body.phone.trim() : "";\n    const interests = Array.isArray(req.body.interests) ? [...new Set(req.body.interests.filter((item) => typeof item === "string").map((item) => item.trim()).filter(Boolean))] : [];\n\n    if (provider !== "google.com") {\n      if (!/^\\+?[1-9]\\d{7,14}$/.test(phone.replace(/[\\s()-]/g, ""))) return res.status(400).json({ error: "A valid phone number with country code is required", code: "PHONE_REQUIRED" });\n      if (interests.length < 2 || interests.length > 12) return res.status(400).json({ error: "Choose between 2 and 12 interests", code: "INTERESTS_REQUIRED" });\n    }\n\n    const rawUsername =
       typeof req.body.username === "string" && req.body.username.trim()
         ? req.body.username.trim()
         : email.split("@")[0];
 
-    let username = rawUsername;
+    if (!/^[a-zA-Z0-9_]{3,20}$/.test(rawUsername)) return res.status(400).json({ error: "Username must be 3–20 characters using letters, numbers or underscores", code: "INVALID_USERNAME" });\n\n    let username = rawUsername;
     const usernameTaken = await User.findOne({ username });
     if (usernameTaken) {
       if (provider === "google.com") {
