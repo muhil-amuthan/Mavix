@@ -286,6 +286,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       }
     } catch (err) {
       console.error("Profile update error:", err);
+      throw err;
     } finally {
       setIsLoading(false);
     }
