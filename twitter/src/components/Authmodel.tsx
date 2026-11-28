@@ -137,7 +137,10 @@ export default function AuthModal({
     }
   };
 
-  const handleInputChange = (field: string, value: string) => {
+  const handleInputChange = (
+    field: "email" | "password" | "username" | "displayName" | "phone" | "confirmPassword",
+    value: string
+  ) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
     if (errors[field]) {
       setErrors((prev) => ({ ...prev, [field]: "" }));
