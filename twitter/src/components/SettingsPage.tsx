@@ -8,7 +8,6 @@ import {
   CreditCard,
   Globe,
   LockKeyhole,
-  Palette,
   Pencil,
   Settings2,
   UserRound,
