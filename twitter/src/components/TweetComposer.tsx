@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 
 import axios from "@/lib/axios";
+import { MAX_TWEET_LENGTH } from "@/lib/validation";
 
 interface TweetComposerProps {
   onTweetPosted: (tweet: any) => void;
@@ -43,7 +44,7 @@ const TweetComposer: React.FC<TweetComposerProps> = ({ onTweetPosted }) => {
 
   if (!user) return null;
 
-  const maxLength = 200;
+  const maxLength = MAX_TWEET_LENGTH;
   const isOverLimit = content.length > maxLength;
 
   /* ---------------- OTP ---------------- */

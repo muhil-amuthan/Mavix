@@ -26,6 +26,7 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import UserBadge from "./UserBadge";
 import axios from "@/lib/axios";
+import { MAX_TWEET_LENGTH } from "@/lib/validation";
 
 const KEYWORDS = ["cricket", "science"];
 
@@ -152,7 +153,7 @@ export default function TweetCard({
 
   const handleSaveEdit = async () => {
     const trimmed = editContent.trim();
-    if (!trimmed || trimmed.length > 200 || savingEdit) return;
+    if (!trimmed || trimmed.length > MAX_TWEET_LENGTH || savingEdit) return;
     try {
       setSavingEdit(true);
       const res = await axios.patch(`/api/tweets/${tweetState._id}`, {
@@ -341,10 +342,14 @@ export default function TweetCard({
                 <Textarea
                   value={editContent}
                   onChange={(e) => setEditContent(e.target.value)}
-                  maxLength={200}
+                  maxLength={MAX_TWEET_LENGTH}
                   className="bg-card border-input text-foreground resize-none rounded-xl"
                 />
-                <div className="flex items-center justify-end gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-muted-foreground">
+                    {editContent.length}/{MAX_TWEET_LENGTH}
+                  </span>
+                  <div className="flex items-center gap-2">
                   <Button
                     type="button"
                     variant="ghost"
@@ -362,12 +367,13 @@ export default function TweetCard({
                     disabled={
                       savingEdit ||
                       !editContent.trim() ||
-                      editContent.trim().length > 200
+                      editContent.trim().length > MAX_TWEET_LENGTH
                     }
                     className="mavix-gradient-bg text-white rounded-full border-0"
                   >
                     {savingEdit ? "Saving..." : "Save"}
                   </Button>
+                  </div>
                 </div>
               </div>
             ) : (

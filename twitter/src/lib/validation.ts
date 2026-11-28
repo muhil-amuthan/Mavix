@@ -1,3 +1,5 @@
+export const MAX_TWEET_LENGTH = 500;
+
 export const SUGGESTED_INTERESTS = [
   "Artificial Intelligence",
   "Machine Learning",

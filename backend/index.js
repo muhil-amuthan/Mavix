@@ -30,10 +30,15 @@ import { sendWelcomeSecurityEmail } from "./services/emailService.js";
 import { isOwnedPublicId } from "./services/mediaService.js";
 import { getPlanMonthlyLimit } from "./services/planService.js";
 import {
+  ensureConfiguredGoldMembership,
+  syncConfiguredGoldMembers,
+} from "./services/goldMemberService.js";
+import {
   formatSafeUser,
   isProfileComplete,
 } from "./utils/userSerializer.js";
 import {
+  MAX_TWEET_LENGTH,
   validateUsername,
   validateAndNormalizePhone,
   validateInterests,
@@ -150,8 +155,17 @@ if (isRazorpayConfigured()) {
 }
 
 mongoose.connect(MONGO_URI)
-  .then(() => {
+  .then(async () => {
     console.log("✅ MongoDB connected");
+
+    try {
+      const synced = await syncConfiguredGoldMembers();
+      if (synced.length > 0) {
+        console.log(`👑 Synced configured Gold members (${synced.length})`);
+      }
+    } catch (syncErr) {
+      console.error("⚠️ Gold member startup sync warning:", syncErr.message);
+    }
 
     app.listen(PORT, () => {
       console.log(`🚀 Server running on port ${PORT}`);
@@ -295,6 +309,7 @@ app.post("/register", verifyFirebaseToken, async (req, res) => {
     });
 
     await user.save();
+    await ensureConfiguredGoldMembership(user);
 
     if (isMailerConfigured()) {
       sendWelcomeSecurityEmail({
@@ -342,6 +357,7 @@ app.post("/api/auth/google-sync", verifyFirebaseToken, async (req, res) => {
         existing.firebaseUid = uid;
         await existing.save();
       }
+      await ensureConfiguredGoldMembership(existing);
       return res.status(200).json(formatSafeUser(existing));
     }
 
@@ -381,6 +397,7 @@ app.post("/api/auth/google-sync", verifyFirebaseToken, async (req, res) => {
       password: hashedPassword,
     });
 
+    await ensureConfiguredGoldMembership(newUser);
     const safe = await User.findById(newUser._id).select("-password");
     return res.status(201).json(formatSafeUser(safe));
   } catch (error) {
@@ -388,7 +405,10 @@ app.post("/api/auth/google-sync", verifyFirebaseToken, async (req, res) => {
       const recovered = await User.findOne({
         email: req.firebaseUser.email,
       }).select("-password");
-      if (recovered) return res.status(200).json(formatSafeUser(recovered));
+      if (recovered) {
+        await ensureConfiguredGoldMembership(recovered);
+        return res.status(200).json(formatSafeUser(recovered));
+      }
     }
     return res.status(500).json({ error: error.message });
   }
@@ -412,6 +432,7 @@ app.get("/loggedinuser", verifyFirebaseToken, async (req, res) => {
       await user.save();
     }
 
+    await ensureConfiguredGoldMembership(user);
     res.status(200).json(formatSafeUser(user));
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -581,10 +602,10 @@ app.post("/post", requireAuthUser, requireActiveUser, async (req, res) => {
     if (!content) {
       return res.status(400).json({ error: "Tweet content is required" });
     }
-    if (content.length > 200) {
+    if (content.length > MAX_TWEET_LENGTH) {
       return res
         .status(400)
-        .json({ error: "Tweet content cannot exceed 200 characters" });
+        .json({ error: `Tweet content cannot exceed ${MAX_TWEET_LENGTH} characters` });
     }
 
     let activeTier = (user.subscription || "free").toLowerCase();

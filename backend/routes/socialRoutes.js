@@ -13,6 +13,7 @@ import { createNotification } from "../utils/createNotification.js";
 import { deleteMediaAsset, isOwnedPublicId } from "../services/mediaService.js";
 import { getOrCreateSiteContent } from "../services/contentService.js";
 import {
+  MAX_TWEET_LENGTH,
   SUGGESTED_INTERESTS,
   validateUsername,
   validateAndNormalizePhone,
@@ -544,10 +545,10 @@ router.patch(
       if (!content) {
         return res.status(400).json({ error: "Tweet content cannot be empty" });
       }
-      if (content.length > 200) {
+      if (content.length > MAX_TWEET_LENGTH) {
         return res
           .status(400)
-          .json({ error: "Tweet content cannot exceed 200 characters" });
+          .json({ error: `Tweet content cannot exceed ${MAX_TWEET_LENGTH} characters` });
       }
 
       const tweet = await Tweet.findById(tweetId);
