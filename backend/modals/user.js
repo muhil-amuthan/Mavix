@@ -32,6 +32,10 @@ const UserSchema = new mongoose.Schema(
       default: null,
     },
 
+    phone: { type: String, trim: true, default: "" },
+
+    interests: { type: [String], default: [] },
+
     email: {
       type: String,
       required: true,
