@@ -107,8 +107,8 @@ const TweetComposer: React.FC<TweetComposerProps> = ({ onTweetPosted }) => {
       return;
     }
 
-    if (file.size > 25 * 1024 * 1024) {
-      alert("Audio must be under 25 MB.");
+    if (file.size > 100 * 1024 * 1024) {
+      alert("Audio must be 100 MB or smaller.");
       e.target.value = "";
       return;
     }
@@ -117,8 +117,8 @@ const TweetComposer: React.FC<TweetComposerProps> = ({ onTweetPosted }) => {
     const audio = new Audio(objectUrl);
 
     audio.onloadedmetadata = () => {
-      if (audio.duration > 300) {
-        alert("Audio must be under 5 minutes");
+      if (!Number.isFinite(audio.duration) || audio.duration <= 0 || audio.duration > 300) {
+        alert("Audio must be no longer than 5 minutes.");
         URL.revokeObjectURL(objectUrl);
         e.target.value = "";
         return;
@@ -205,6 +205,7 @@ const TweetComposer: React.FC<TweetComposerProps> = ({ onTweetPosted }) => {
       if (audioFile) {
         const formData = new FormData();
         formData.append("audio", audioFile);
+        formData.append("audioDuration", String(audioDuration ?? 0));
 
         const uploadRes = await axios.post<{ url: string; publicId: string }>(
           "/api/media/upload/audio",
