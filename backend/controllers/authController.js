@@ -61,7 +61,7 @@ export const forgotPassword = async (req, res) => {
 
         if (sameDay) {
           return res.status(429).json({
-            message: "You can request a password reset only once per day",
+            message: "You can use this option only one time per day.",
           });
         }
       }
