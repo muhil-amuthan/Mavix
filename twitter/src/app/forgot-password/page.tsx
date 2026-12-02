@@ -2,8 +2,6 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { sendPasswordResetEmail } from "firebase/auth";
-import { auth } from "@/context/firebase";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -25,10 +23,6 @@ export default function ForgotPasswordPage() {
       setSubmitting(true);
       const isEmail = trimmed.includes("@");
 
-      if (isEmail) {
-        await sendPasswordResetEmail(auth, trimmed);
-      }
-
       const API = process.env.NEXT_PUBLIC_BACKEND_URL?.trim().replace(/\/+$/, "") || "";
       if (!API) {
         throw new Error("NEXT_PUBLIC_BACKEND_URL is not configured.");
@@ -41,7 +35,6 @@ export default function ForgotPasswordPage() {
         body: JSON.stringify({
           email: isEmail ? trimmed : undefined,
           phone: !isEmail ? trimmed : undefined,
-          clientResetSent: isEmail,
         }),
       });
 
@@ -86,7 +79,7 @@ export default function ForgotPasswordPage() {
             Reset your password
           </CardTitle>
           <p className="text-sm text-muted-foreground">
-            Enter your registered email or phone to receive a new password.
+            Enter your registered email or phone to receive password reset instructions.
           </p>
         </CardHeader>
 
@@ -106,7 +99,7 @@ export default function ForgotPasswordPage() {
               className="w-full mavix-gradient-bg text-white font-semibold rounded-full h-12 shadow-[0_6px_22px_rgba(0,184,255,0.28)] border-0"
             >
               <KeyRound size={16} className="mr-2" />
-              {submitting ? "Generating..." : "Generate Password"}
+              {submitting ? "Sending..." : "Send reset instructions"}
             </Button>
 
             {message && (
