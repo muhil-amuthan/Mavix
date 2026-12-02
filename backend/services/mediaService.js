@@ -33,7 +33,7 @@ export const MEDIA_RULES = {
   audio: {
     folderPrefix: "mavix/audio",
     resourceType: "video", // Cloudinary uses "video" resource_type for audio files
-    maxBytes: 25 * 1024 * 1024, // 25 MB
+    maxBytes: 100 * 1024 * 1024, // 100 MB
     allowedMimeTypes: [
       "audio/mpeg",
       "audio/mp3",
