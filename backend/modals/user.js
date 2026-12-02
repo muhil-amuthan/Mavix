@@ -114,6 +114,11 @@ const UserSchema = new mongoose.Schema(
       default: true,
     },
 
+    audioOtpVerifiedUntil: {
+      type: Date,
+      default: null,
+    },
+
     /* PASSWORD RESET CONTROL */
 
     lastPasswordResetRequest: {
