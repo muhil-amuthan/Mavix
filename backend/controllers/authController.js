@@ -34,61 +34,60 @@ async function triggerFirebasePasswordReset(email) {
 // ================= FORGOT PASSWORD =================
 export const forgotPassword = async (req, res) => {
   try {
-    const rawEmail =
-      typeof req.body?.email === "string"
-        ? req.body.email.trim().toLowerCase()
-        : "";
+    const emailInput = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    const phoneInput = typeof req.body?.phone === "string" ? req.body.phone.trim() : "";
     const clientResetSent = Boolean(req.body?.clientResetSent);
 
-    if (!rawEmail || !rawEmail.includes("@")) {
-      return res.status(400).json({
-        message: "A valid email address is required",
-      });
+    if (!emailInput && !phoneInput) {
+      return res.status(400).json({ message: "Enter your registered email or phone number." });
     }
 
-    let user = null;
-    if (mongoose.connection.readyState === 1) {
-      user = await User.findOne({ email: rawEmail });
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({ message: "Password reset is temporarily unavailable. Please try again later." });
+    }
 
-      if (user?.lastPasswordResetRequest) {
-        const last = new Date(user.lastPasswordResetRequest);
-        const now = new Date();
+    const user = emailInput
+      ? await User.findOne({ email: emailInput })
+      : await User.findOne({ phone: phoneInput });
 
-        const sameDay =
-          last.getDate() === now.getDate() &&
-          last.getMonth() === now.getMonth() &&
-          last.getFullYear() === now.getFullYear();
+    // Keep the response generic to avoid revealing whether an account exists.
+    if (!user) {
+      return res.json({ message: "If an account matches those details, password reset instructions will be sent to its registered email." });
+    }
 
-        if (sameDay) {
-          return res.status(429).json({
-            message: "You can request a password reset only once per day",
-          });
-        }
+    const now = new Date();
+    const istParts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit",
+    }).formatToParts(now);
+    const part = (type) => Number(istParts.find((item) => item.type === type)?.value);
+    const istDayStart = new Date(Date.UTC(part("year"), part("month") - 1, part("day")) - 330 * 60 * 1000);
+
+    const updated = await User.updateOne(
+      { _id: user._id, $or: [
+        { lastPasswordResetRequest: null },
+        { lastPasswordResetRequest: { $exists: false } },
+        { lastPasswordResetRequest: { $lt: istDayStart } },
+      ] },
+      { $set: { lastPasswordResetRequest: now } }
+    );
+
+    if (!updated.modifiedCount) {
+      return res.status(429).json({ message: "You can use this option only one time per day." });
+    }
+
+    const registeredEmail = user.email;
+    if (!clientResetSent || emailInput !== registeredEmail) {
+      const sent = await triggerFirebasePasswordReset(registeredEmail);
+      if (!sent) {
+        return res.status(503).json({ message: "Password reset email could not be sent. Please contact support." });
       }
-
-      if (user) {
-        user.lastPasswordResetRequest = new Date();
-        await user.save();
-      }
     }
 
-    if (!clientResetSent) {
-      await triggerFirebasePasswordReset(rawEmail);
-    }
-
-    // Send Mavix-branded security notification email via Gmail SMTP
-    // (never generates or emails plaintext passwords)
-    await sendPasswordResetNoticeEmail({ to: rawEmail });
-
-    return res.json({
-      message:
-        "Password reset instructions and a security alert have been sent to your email.",
-    });
+    await sendPasswordResetNoticeEmail({ to: registeredEmail });
+    return res.json({ message: "Password reset instructions have been sent to your registered email." });
   } catch (error) {
     console.error("Forgot password error:", error.message);
-    return res.status(500).json({
-      message: "Unable to process password reset request",
-    });
+    return res.status(500).json({ message: "Unable to process password reset request" });
   }
 };
 

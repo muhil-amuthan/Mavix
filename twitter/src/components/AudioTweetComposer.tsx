@@ -111,11 +111,7 @@ export default function AudioTweetComposer() {
   // ======================
   const sendOTP = async () => {
     try {
-      await axios.post("/otp/send", {
-        userId: user?._id,
-        email: user?.email,
-        purpose: "audio-tweet",
-      });
+      await axios.post("/otp/send", { purpose: "audio-tweet" });
 
       setOtpSent(true);
       alert("OTP sent to your email");
@@ -129,10 +125,7 @@ export default function AudioTweetComposer() {
   // ======================
   const verifyOTP = async () => {
     try {
-      await axios.post("/audio/verify-audio-otp", {
-        email: user?.email,
-        otp: otpInput,
-      });
+      await axios.post("/otp/verify", { otp: otpInput, purpose: "audio-tweet" });
 
       setOtpVerified(true);
       alert("OTP Verified");
@@ -156,7 +149,12 @@ export default function AudioTweetComposer() {
     }
 
     const formData = new FormData();
+    if (audioBlob.size > 100 * 1024 * 1024) {
+      alert("Audio file must be 100 MB or smaller");
+      return;
+    }
     formData.append("audio", audioBlob, "audio-tweet.webm");
+    formData.append("audioDuration", String(duration));
 
     try {
       const uploadRes = await axios.post<{ url: string; publicId: string }>(

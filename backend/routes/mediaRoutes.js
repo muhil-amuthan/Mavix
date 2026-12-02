@@ -11,10 +11,18 @@ import { formatSafeUser } from "../utils/userSerializer.js";
 
 const router = express.Router();
 
+function isWithinISTAudioWindow() {
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date());
+  const hour = Number(parts.find((part) => part.type === "hour")?.value);
+  const minute = Number(parts.find((part) => part.type === "minute")?.value);
+  const totalMinutes = hour * 60 + minute;
+  return totalMinutes >= 840 && totalMinutes < 1140;
+}
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 25 * 1024 * 1024, // Hard ceiling; per-category limit validated in mediaService
+    fileSize: 100 * 1024 * 1024, // Audio ceiling; per-category limits are enforced below.
   },
 });
 
@@ -129,15 +137,25 @@ router.post(
   acceptSingleMedia,
   async (req, res) => {
     try {
+      if (!isWithinISTAudioWindow()) {
+        return res.status(403).json({ error: "Audio tweets are allowed only between 2 PM and 7 PM IST." });
+      }
+      const duration = Number(req.body?.audioDuration);
+      if (!Number.isFinite(duration) || duration <= 0 || duration > 300) {
+        return res.status(400).json({ error: "Audio duration must be greater than 0 and no more than 5 minutes." });
+      }
+      const verifiedUser = await User.exists({
+        _id: req.currentUser._id,
+        audioOtpVerifiedUntil: { $gt: new Date() },
+      });
+      if (!verifiedUser) {
+        return res.status(403).json({ error: "Verify the email OTP before uploading an audio tweet." });
+      }
       const uploaded = await uploadMediaBuffer(req.uploadedFile, {
         userId: req.currentUser._id,
         category: "audio",
       });
-
-      return res.status(200).json({
-        url: uploaded.url,
-        publicId: uploaded.publicId,
-      });
+      return res.status(200).json({ url: uploaded.url, publicId: uploaded.publicId });
     } catch (err) {
       return res
         .status(err.statusCode || 500)

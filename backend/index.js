@@ -629,6 +629,32 @@ app.post("/post", requireAuthUser, requireActiveUser, async (req, res) => {
       });
     }
 
+    const isAudioTweet = Boolean(req.body.isAudioTweet || req.body.audioUrl || req.body.audioPublicId);
+    let audioPublicId = null;
+    if (isAudioTweet) {
+      const audioDuration = Number(req.body.audioDuration);
+      const validAudio =
+        typeof req.body.audioUrl === "string" &&
+        req.body.audioUrl.startsWith("https://") &&
+        typeof req.body.audioPublicId === "string" &&
+        isOwnedPublicId(req.body.audioPublicId, user._id) &&
+        Number.isFinite(audioDuration) &&
+        audioDuration > 0 &&
+        audioDuration <= 300;
+      if (!validAudio) {
+        return res.status(400).json({ error: "A valid uploaded audio file (up to 5 minutes) is required." });
+      }
+      const otpVerifiedUser = await User.findOneAndUpdate(
+        { _id: user._id, audioOtpVerifiedUntil: { $gt: new Date() } },
+        { $unset: { audioOtpVerifiedUntil: 1 } },
+        { new: true }
+      ).select("_id");
+      if (!otpVerifiedUser) {
+        return res.status(403).json({ error: "Verify the email OTP before posting an audio tweet." });
+      }
+      audioPublicId = req.body.audioPublicId;
+    }
+
     const hasKeyword = KEYWORDS.some((k) => content.toLowerCase().includes(k));
 
     const imagePublicId =
@@ -636,12 +662,6 @@ app.post("/post", requireAuthUser, requireActiveUser, async (req, res) => {
       isOwnedPublicId(req.body.imagePublicId, user._id)
         ? req.body.imagePublicId
         : null;
-    const audioPublicId =
-      typeof req.body.audioPublicId === "string" &&
-      isOwnedPublicId(req.body.audioPublicId, user._id)
-        ? req.body.audioPublicId
-        : null;
-
     const tweet = new Tweet({
       author: user._id,
       content,
@@ -650,7 +670,7 @@ app.post("/post", requireAuthUser, requireActiveUser, async (req, res) => {
       audioUrl: req.body.audioUrl || null,
       audioPublicId,
       audioDuration: req.body.audioDuration || null,
-      isAudioTweet: Boolean(req.body.isAudioTweet),
+      isAudioTweet,
       hasKeyword,
     });
 

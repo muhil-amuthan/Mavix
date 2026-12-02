@@ -1,15 +1,9 @@
 import express from "express";
 import { sendOtp, verifyOtp } from "../controllers/otpController.js";
+import requireAuthUser, { requireActiveUser } from "../middlewares/requireAuthUser.js";
 
 const router = express.Router();
-
-// POST /otp/send
-router.post("/send", sendOtp);
-
-// POST /otp/verify
-router.post("/verify", verifyOtp);
-
-// Alias used by OTPModal.tsx
-router.post("/verify-otp", verifyOtp);
-
+router.post("/send", requireAuthUser, requireActiveUser, sendOtp);
+router.post("/verify", requireAuthUser, requireActiveUser, verifyOtp);
+router.post("/verify-otp", requireAuthUser, requireActiveUser, verifyOtp);
 export default router;
