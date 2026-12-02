@@ -1,3 +1,4 @@
+import User from "../modals/user.js";
 import {
   issueOtp,
   validateAndConsumeOtp,
@@ -5,9 +6,10 @@ import {
 
 export const sendOtp = async (req, res) => {
   try {
-    const email = req.currentUser?.email || req.body?.email;
-    const userId = req.currentUser?._id || req.body?.userId || null;
-    const purpose = req.body?.purpose || "audio-tweet";
+    const email = req.currentUser?.email;
+    const userId = req.currentUser?._id;
+    const purpose = "audio-tweet";
+    if (!email || !userId) return res.status(401).json({ message: "Sign in to request an audio verification code." });
     const purposeLabel =
       purpose === "account-verification"
         ? "Account Verification"
@@ -36,13 +38,14 @@ export const sendOtp = async (req, res) => {
 
 export const verifyOtp = async (req, res) => {
   try {
-    const email = req.currentUser?.email || req.body?.email;
+    const email = req.currentUser?.email;
     const otp = req.body?.otp;
-    const purpose = req.body?.purpose || "audio-tweet";
+    const purpose = "audio-tweet";
+    if (!email || !req.currentUser?._id) return res.status(401).json({ verified: false, message: "Sign in first." });
 
     await validateAndConsumeOtp({ email, otp, purpose });
-
-    return res.json({ verified: true, otpVerified: true });
+    await User.findByIdAndUpdate(req.currentUser._id, { $set: { audioOtpVerifiedUntil: new Date(Date.now() + 10 * 60 * 1000) } });
+    return res.json({ verified: true, otpVerified: true, message: "Audio upload verified for 10 minutes." });
   } catch (error) {
     return res.status(error.statusCode || 400).json({
       verified: false,
