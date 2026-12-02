@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { Search } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Input } from "./ui/input";
 import { Button } from "./ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
@@ -37,6 +38,7 @@ export default function SearchPage({
   initialQuery = "",
   onUserClick,
 }: SearchPageProps) {
+  const { t } = useTranslation();
   const { user, refreshUser } = useAuth();
   const [query, setQuery] = useState(initialQuery);
   const [users, setUsers] = useState<SearchUser[]>([]);
@@ -106,11 +108,11 @@ export default function SearchPage({
   return (
     <div className="min-h-screen bg-background text-foreground">
       <div className="sticky top-0 bg-background/85 backdrop-blur-md border-b border-border z-10 p-4">
-        <h1 className="text-xl font-extrabold text-foreground mb-3">Explore</h1>
+        <h1 className="text-xl font-extrabold text-foreground mb-3">{t("search.title")}</h1>
         <form onSubmit={handleSubmit} className="relative">
           <Search className="absolute left-4 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
           <Input
-            placeholder="Search users and posts on Mavix..."
+            placeholder={t("search.placeholder")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="pl-11 h-11 bg-card border-border text-foreground placeholder:text-muted-foreground rounded-full focus-visible:border-[#00B8FF]"
@@ -127,13 +129,13 @@ export default function SearchPage({
             value="tweets"
             className="rounded-none h-full data-[state=active]:bg-transparent data-[state=active]:text-[#00B8FF] data-[state=active]:border-b-2 data-[state=active]:border-[#00B8FF] data-[state=active]:shadow-none font-semibold"
           >
-            Posts ({tweets.length})
+            {t("search.postsTab")} ({tweets.length})
           </TabsTrigger>
           <TabsTrigger
             value="users"
             className="rounded-none h-full data-[state=active]:bg-transparent data-[state=active]:text-[#00B8FF] data-[state=active]:border-b-2 data-[state=active]:border-[#00B8FF] data-[state=active]:shadow-none font-semibold"
           >
-            Users ({users.length})
+            {t("search.usersTab")} ({users.length})
           </TabsTrigger>
         </TabsList>
 
@@ -141,7 +143,7 @@ export default function SearchPage({
           <Card className="bg-transparent border-none shadow-none">
             <CardContent className="py-12 text-center">
               <LoadingSpinner size="lg" className="mx-auto mb-4" />
-              <p className="text-muted-foreground">Searching...</p>
+              <p className="text-muted-foreground">{t("search.searching")}</p>
             </CardContent>
           </Card>
         ) : (
@@ -150,8 +152,8 @@ export default function SearchPage({
               {tweets.length === 0 ? (
                 <p className="p-8 text-center text-muted-foreground">
                   {query.trim()
-                    ? "No matching posts found."
-                    : "Enter a keyword above to search posts and users."}
+                    ? t("search.noPosts")
+                    : t("search.enterQuery")}
                 </p>
               ) : (
                 tweets.map((tweet) => (

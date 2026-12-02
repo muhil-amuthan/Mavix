@@ -1,46 +1,31 @@
-
 import Tweet from "../modals/Tweet.js";
-
-const KEYWORDS = ["cricket", "science"];
+import { createAuthorizedTweet, TWEET_AUTHOR_FIELDS } from "../services/tweetService.js";
+import { serializeTweetDoc } from "../routes/socialRoutes.js";
 
 export const createTweet = async (req, res) => {
-
   try {
-
-    const content = req.body.content || "";
-
-    const hasKeyword = KEYWORDS.some(keyword =>
-      content.toLowerCase().includes(keyword)
-    );
-
-    const tweet = new Tweet({
-      ...req.body,
-      hasKeyword,
-      timestamp: new Date()
+    const created = await createAuthorizedTweet({
+      currentUser: req.currentUser,
+      body: req.body,
     });
-
-    await tweet.save();
-
-    res.status(201).json(tweet);
-
+    return res.status(201).json(created);
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    return res.status(error.statusCode || 400).json({
+      error: error.message,
+      message: error.message,
+      ...(error.code ? { code: error.code } : {}),
+    });
   }
-
 };
 
 export const getTweets = async (req, res) => {
-
   try {
-
     const tweets = await Tweet.find()
       .sort({ createdAt: -1 })
-      .populate("author", "-password");
+      .populate("author", TWEET_AUTHOR_FIELDS);
 
-    res.json(tweets);
-
+    return res.json(tweets.map(serializeTweetDoc));
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    return res.status(400).json({ error: error.message });
   }
-
 };

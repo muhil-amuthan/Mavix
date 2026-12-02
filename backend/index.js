@@ -1,5 +1,6 @@
 import "dotenv/config";
 
+import http from "http";
 import express from "express";
 import cors from "cors";
 import mongoose from "mongoose";
@@ -22,23 +23,22 @@ import requireAuthUser, {
   requireActiveUser,
 } from "./middlewares/requireAuthUser.js";
 import { createNotification } from "./utils/createNotification.js";
+import { initSocketServer } from "./config/socket.js";
 import { isCloudinaryConfigured } from "./config/cloudinary.js";
 import { isMailerConfigured } from "./config/mailer.js";
 import { isRazorpayConfigured, isTestModeKey } from "./config/razorpay.js";
+import { isSmsConfigured } from "./services/smsService.js";
 import { razorpayWebhookController } from "./controllers/paymentController.js";
 import { sendWelcomeSecurityEmail } from "./services/emailService.js";
-import { isOwnedPublicId } from "./services/mediaService.js";
-import { getPlanMonthlyLimit } from "./services/planService.js";
 import {
   ensureConfiguredGoldMembership,
   syncConfiguredGoldMembers,
 } from "./services/goldMemberService.js";
+import { createAuthorizedTweet, TWEET_AUTHOR_FIELDS } from "./services/tweetService.js";
 import {
   formatSafeUser,
-  isProfileComplete,
 } from "./utils/userSerializer.js";
 import {
-  MAX_TWEET_LENGTH,
   validateUsername,
   validateAndNormalizePhone,
   validateInterests,
@@ -46,10 +46,12 @@ import {
 
 import User from "./modals/user.js";
 import Tweet from "./modals/Tweet.js";
+import SubscriptionHistory from "./modals/SubscriptionHistory.js";
 
 import "./utils/subscriptionExpiryJob.js";
 
 const app = express();
+const httpServer = http.createServer(app);
 
 /* ---------------- WEBHOOK (RAW BODY REQUIRED BEFORE express.json) ---------------- */
 
@@ -94,6 +96,7 @@ app.use(
   })
 );
 app.set("trust proxy", 1);
+initSocketServer(httpServer, { allowedOrigins });
 /* ---------------- ROUTES ---------------- */
 
 app.use("/api/language", languageRoutes);
@@ -154,6 +157,12 @@ if (isRazorpayConfigured()) {
   console.warn("⚠️ Razorpay credentials missing in backend/.env");
 }
 
+if (isSmsConfigured()) {
+  console.log("✅ SMS OTP delivery service configured");
+} else {
+  console.warn("⚠️ SMS OTP credentials (TWILIO_*) missing in backend/.env");
+}
+
 mongoose.connect(MONGO_URI)
   .then(async () => {
     console.log("✅ MongoDB connected");
@@ -167,7 +176,7 @@ mongoose.connect(MONGO_URI)
       console.error("⚠️ Gold member startup sync warning:", syncErr.message);
     }
 
-    app.listen(PORT, () => {
+    httpServer.listen(PORT, () => {
       console.log(`🚀 Server running on port ${PORT}`);
     });
 
@@ -289,6 +298,7 @@ app.post("/register", verifyFirebaseToken, async (req, res) => {
       displayName,
       avatar,
       email,
+      emailVerified: Boolean(req.firebaseUser.emailVerified),
       phone,
       phoneVerified: false, // Never mark verified until OTP succeeds
       interests,
@@ -302,6 +312,7 @@ app.post("/register", verifyFirebaseToken, async (req, res) => {
       location: typeof req.body.location === "string" ? req.body.location : "",
       website: typeof req.body.website === "string" ? req.body.website : "",
       joinedDate: req.body.joinedDate ? new Date(req.body.joinedDate) : new Date(),
+      tweetQuotaResetAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
       notificationsEnabled:
         typeof req.body.notificationsEnabled === "boolean"
           ? req.body.notificationsEnabled
@@ -310,6 +321,16 @@ app.post("/register", verifyFirebaseToken, async (req, res) => {
 
     await user.save();
     await ensureConfiguredGoldMembership(user);
+    await SubscriptionHistory.create({
+      userId: user._id,
+      plan: String(user.subscription || "free").toUpperCase(),
+      priceInr: 0,
+      tweetLimit: String(user.subscription || "free").toLowerCase() === "gold" ? -1 : 1,
+      startDate: new Date(),
+      endDate: user.subscriptionExpiry || null,
+      status: "ACTIVE",
+      source: "registration",
+    }).catch(() => {});
 
     if (isMailerConfigured()) {
       sendWelcomeSecurityEmail({
@@ -414,22 +435,11 @@ app.post("/api/auth/google-sync", verifyFirebaseToken, async (req, res) => {
   }
 });
 
-app.get("/loggedinuser", verifyFirebaseToken, async (req, res) => {
+app.get("/loggedinuser", requireAuthUser, async (req, res) => {
   try {
-    const { uid, email } = req.firebaseUser;
-    const query = email
-      ? { $or: [{ firebaseUid: uid }, { email }] }
-      : { firebaseUid: uid };
-
-    const user = await User.findOne(query).select("-password");
-
+    const user = await User.findById(req.currentUser._id).select("-password");
     if (!user) {
       return res.status(404).json({ error: "User not found" });
-    }
-
-    if (!user.firebaseUid && uid) {
-      user.firebaseUid = uid;
-      await user.save();
     }
 
     await ensureConfiguredGoldMembership(user);
@@ -443,6 +453,7 @@ const PRIVILEGED_PROFILE_FIELDS = [
   "subscription",
   "subscriptionExpiry",
   "tweetsThisMonth",
+  "tweetQuotaResetAt",
   "role",
   "isAdmin",
   "isVerified",
@@ -450,7 +461,14 @@ const PRIVILEGED_PROFILE_FIELDS = [
   "accountStatus",
   "firebaseUid",
   "email",
+  "emailVerified",
   "phoneVerified",
+  "preferredLanguage",
+  "hasLocalPassword",
+  "passwordChangedAt",
+  "lastPasswordResetRequest",
+  "lastPasswordResetDateKey",
+  "password",
   "onboardingCompleted",
 ];
 
@@ -572,7 +590,7 @@ app.patch("/user/notifications/:email", requireAuthUser, async (req, res) => {
       return res.status(404).json({ error: "User not found" });
     }
 
-    res.status(200).json(updatedUser);
+    res.status(200).json(formatSafeUser(updatedUser));
   } catch (error) {
     res.status(400).json({ error: error.message });
   }
@@ -580,109 +598,19 @@ app.patch("/user/notifications/:email", requireAuthUser, async (req, res) => {
 
 /* ---------------- TWEET ROUTES ---------------- */
 
-const TWEET_AUTHOR_FIELDS =
-  "_id username displayName avatar isVerified verifiedBadge subscription subscriptionExpiry interests";
-
 app.post("/post", requireAuthUser, requireActiveUser, async (req, res) => {
   try {
-    const user = await User.findById(req.currentUser._id);
-
-    if (!user) {
-      return res.status(404).json({ error: "User not found" });
-    }
-
-    if (!isProfileComplete(user)) {
-      return res.status(403).json({
-        error: "Complete your profile (phone number and at least 2 interests) before posting",
-      });
-    }
-
-    const content =
-      typeof req.body.content === "string" ? req.body.content.trim() : "";
-    if (!content) {
-      return res.status(400).json({ error: "Tweet content is required" });
-    }
-    if (content.length > MAX_TWEET_LENGTH) {
-      return res
-        .status(400)
-        .json({ error: `Tweet content cannot exceed ${MAX_TWEET_LENGTH} characters` });
-    }
-
-    let activeTier = (user.subscription || "free").toLowerCase();
-    if (
-      activeTier !== "free" &&
-      user.subscriptionExpiry &&
-      new Date(user.subscriptionExpiry) < new Date()
-    ) {
-      activeTier = "free";
-      user.subscription = "free";
-      if (user.verifiedBadge === "gold" && !user.isVerified) {
-        user.verifiedBadge = "none";
-      }
-      await user.save();
-    }
-
-    const monthlyLimit = await getPlanMonthlyLimit(activeTier);
-    if (monthlyLimit !== -1 && user.tweetsThisMonth >= monthlyLimit) {
-      return res.status(403).json({
-        message: `${activeTier.toUpperCase()} plan allows ${monthlyLimit} tweet${monthlyLimit === 1 ? "" : "s"} per month. Upgrade to Mavix Premium.`,
-      });
-    }
-
-    const isAudioTweet = Boolean(req.body.isAudioTweet || req.body.audioUrl || req.body.audioPublicId);
-    let audioPublicId = null;
-    if (isAudioTweet) {
-      const audioDuration = Number(req.body.audioDuration);
-      const validAudio =
-        typeof req.body.audioUrl === "string" &&
-        req.body.audioUrl.startsWith("https://") &&
-        typeof req.body.audioPublicId === "string" &&
-        isOwnedPublicId(req.body.audioPublicId, user._id) &&
-        Number.isFinite(audioDuration) &&
-        audioDuration > 0 &&
-        audioDuration <= 300;
-      if (!validAudio) {
-        return res.status(400).json({ error: "A valid uploaded audio file (up to 5 minutes) is required." });
-      }
-      const otpVerifiedUser = await User.findOneAndUpdate(
-        { _id: user._id, audioOtpVerifiedUntil: { $gt: new Date() } },
-        { $unset: { audioOtpVerifiedUntil: 1 } },
-        { new: true }
-      ).select("_id");
-      if (!otpVerifiedUser) {
-        return res.status(403).json({ error: "Verify the email OTP before posting an audio tweet." });
-      }
-      audioPublicId = req.body.audioPublicId;
-    }
-
-    const hasKeyword = KEYWORDS.some((k) => content.toLowerCase().includes(k));
-
-    const imagePublicId =
-      typeof req.body.imagePublicId === "string" &&
-      isOwnedPublicId(req.body.imagePublicId, user._id)
-        ? req.body.imagePublicId
-        : null;
-    const tweet = new Tweet({
-      author: user._id,
-      content,
-      image: req.body.image || null,
-      imagePublicId,
-      audioUrl: req.body.audioUrl || null,
-      audioPublicId,
-      audioDuration: req.body.audioDuration || null,
-      isAudioTweet,
-      hasKeyword,
+    const created = await createAuthorizedTweet({
+      currentUser: req.currentUser,
+      body: req.body,
     });
-
-    await tweet.save();
-
-    user.tweetsThisMonth += 1;
-    await user.save();
-
-    await tweet.populate("author", TWEET_AUTHOR_FIELDS);
-    res.status(201).send(serializeTweetDoc(tweet));
+    return res.status(201).send(created);
   } catch (error) {
-    res.status(400).send({ error: error.message });
+    return res.status(error.statusCode || 400).send({
+      error: error.message,
+      message: error.message,
+      ...(error.code ? { code: error.code } : {}),
+    });
   }
 });
 

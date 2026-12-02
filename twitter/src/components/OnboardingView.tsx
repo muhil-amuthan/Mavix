@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { CheckCircle2, AlertCircle, Loader2, LogOut, Sparkles } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { useAuth } from "@/context/AuthContext";
 import axiosInstance from "@/lib/axios";
 import {
@@ -22,6 +23,7 @@ interface OnboardingViewProps {
 }
 
 export default function OnboardingView({ onCompleted }: OnboardingViewProps) {
+  const { t } = useTranslation();
   const { user, completeOnboarding, logout } = useAuth();
 
   const [displayName, setDisplayName] = useState(user?.displayName || "");
@@ -155,7 +157,7 @@ export default function OnboardingView({ onCompleted }: OnboardingViewProps) {
             className="rounded-full"
           >
             <LogOut className="h-4 w-4 mr-1.5" />
-            Sign out
+            {t("nav.logout")}
           </Button>
         </div>
       </header>

@@ -2,6 +2,8 @@
 import { useAuth } from "@/context/AuthContext";
 import React, { useEffect, useState } from "react";
 import { Bell, Home, LogOut, Search, User, Settings } from "lucide-react";
+import { io } from "socket.io-client";
+import { useTranslation } from "react-i18next";
 import Sidebar from "./Sidebar";
 import RightSidebar from "./Rightsidebar";
 import ProfilePage from "../ProfilePage";
@@ -13,9 +15,18 @@ import { MavixLogo } from "../MavixLogo";
 import { MavixLoadingScreen, MobileSplashOverlay } from "../MavixSplash";
 import OnboardingView from "../OnboardingView";
 import axiosInstance from "@/lib/axios";
+import { getBackendUrl } from "@/lib/env";
+import { notifyKeywordTweet } from "@/lib/browserNotifications";
 import SettingsPage from "../SettingsPage";
 
-const Mainlayout = ({ children, initialPage = "home" }: { children: React.ReactNode; initialPage?: string }) => {
+const Mainlayout = ({
+  children,
+  initialPage = "home",
+}: {
+  children: React.ReactNode;
+  initialPage?: string;
+}) => {
+  const { t } = useTranslation();
   const { user, isLoading, logout } = useAuth();
   const [currentPage, setCurrentPage] = useState(initialPage);
   const [viewedProfile, setViewedProfile] = useState<string | null>(null);
@@ -37,8 +48,36 @@ const Mainlayout = ({ children, initialPage = "home" }: { children: React.ReactN
     fetchUnread();
   }, [user?._id, currentPage]);
 
+  // Real-time Socket.IO listener for newly created tweets + browser keyword notifications
+  useEffect(() => {
+    if (!user) return;
+    const backendUrl = getBackendUrl();
+    if (!backendUrl) return;
+
+    const socket = io(backendUrl, {
+      withCredentials: true,
+      transports: ["websocket", "polling"],
+    });
+
+    socket.on("tweet:new", (newTweet: any) => {
+      if (!newTweet?._id) return;
+      notifyKeywordTweet(
+        newTweet,
+        Boolean(user.notificationsEnabled),
+        t("notifications.importantTweet")
+      );
+      window.dispatchEvent(
+        new CustomEvent("mavix:tweet-new", { detail: newTweet })
+      );
+    });
+
+    return () => {
+      socket.disconnect();
+    };
+  }, [user?._id, user?.notificationsEnabled, t]);
+
   if (isLoading) {
-    return <MavixLoadingScreen message="Connect. Share. Explore." />;
+    return <MavixLoadingScreen message={t("brand.tagline")} />;
   }
 
   // If user is not logged in → show children (landing / login / signup pages)
@@ -123,8 +162,8 @@ const Mainlayout = ({ children, initialPage = "home" }: { children: React.ReactN
           <button
             type="button"
             onClick={logout}
-            aria-label="Log out"
-            title="Log out"
+            aria-label={t("nav.logout")}
+            title={t("nav.logout")}
             className="h-9 w-9 rounded-full border border-border bg-card/80 flex items-center justify-center text-muted-foreground hover:text-destructive hover:border-destructive/50 transition-colors cursor-pointer"
           >
             <LogOut className="h-4 w-4" />
@@ -164,7 +203,7 @@ const Mainlayout = ({ children, initialPage = "home" }: { children: React.ReactN
         <button
           type="button"
           onClick={() => handleNavigate("home")}
-          aria-label="Home"
+          aria-label={t("nav.home")}
           className={`p-2.5 rounded-full transition-colors cursor-pointer ${
             currentPage === "home"
               ? "text-[#00B8FF] bg-[#00B8FF]/10"
@@ -177,7 +216,7 @@ const Mainlayout = ({ children, initialPage = "home" }: { children: React.ReactN
         <button
           type="button"
           onClick={() => handleNavigate("explore")}
-          aria-label="Explore"
+          aria-label={t("nav.explore")}
           className={`p-2.5 rounded-full transition-colors cursor-pointer ${
             currentPage === "explore"
               ? "text-[#00B8FF] bg-[#00B8FF]/10"
@@ -190,7 +229,7 @@ const Mainlayout = ({ children, initialPage = "home" }: { children: React.ReactN
         <button
           type="button"
           onClick={() => handleNavigate("notifications")}
-          aria-label="Notifications"
+          aria-label={t("nav.notifications")}
           className={`relative p-2.5 rounded-full transition-colors cursor-pointer ${
             currentPage === "notifications"
               ? "text-[#00B8FF] bg-[#00B8FF]/10"
@@ -208,7 +247,7 @@ const Mainlayout = ({ children, initialPage = "home" }: { children: React.ReactN
         <button
           type="button"
           onClick={() => handleNavigate("settings")}
-          aria-label="Settings"
+          aria-label={t("nav.settings")}
           className={`p-2.5 rounded-full transition-colors cursor-pointer ${
             currentPage === "settings"
               ? "text-[#00B8FF] bg-[#00B8FF]/10"
@@ -221,7 +260,7 @@ const Mainlayout = ({ children, initialPage = "home" }: { children: React.ReactN
         <button
           type="button"
           onClick={() => handleNavigate("profile")}
-          aria-label="Profile"
+          aria-label={t("nav.profile")}
           className={`p-2.5 rounded-full transition-colors cursor-pointer ${
             currentPage === "profile"
               ? "text-[#00B8FF] bg-[#00B8FF]/10"

@@ -189,6 +189,15 @@ EMAIL_PASS=your_gmail_app_password
 RAZORPAY_KEY_ID=your_razorpay_test_key_id
 RAZORPAY_KEY_SECRET=your_razorpay_test_key_secret
 RAZORPAY_WEBHOOK_SECRET=your_razorpay_webhook_secret
+
+# Optional SMS OTP delivery (Twilio) for mobile phone recovery & non-French language switching
+TWILIO_ACCOUNT_SID=your_twilio_account_sid
+TWILIO_AUTH_TOKEN=your_twilio_auth_token
+TWILIO_PHONE_NUMBER=+1XXXXXXXXXX
+
+# Optional Firebase Admin credentials to sync password resets to Firebase Auth
+FIREBASE_CLIENT_EMAIL=your_firebase_client_email
+FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
 ```
 
 Configure any additional variables required by the existing backend configuration.

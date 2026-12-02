@@ -47,7 +47,7 @@ const transactionSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ["CREATED", "CAPTURED", "FAILED", "SUCCESS"],
+      enum: ["CREATED", "PROCESSING", "CAPTURED", "FAILED", "CANCELLED", "SUCCESS"],
       default: "CREATED",
     },
     failureReason: {
@@ -58,9 +58,41 @@ const transactionSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    invoiceNumber: {
+      type: String,
+      unique: true,
+      sparse: true,
+      index: true,
+    },
+    invoicePath: {
+      type: String,
+      default: null,
+    },
+    invoiceGeneratedAt: {
+      type: Date,
+      default: null,
+    },
+    invoiceEmailSentAt: {
+      type: Date,
+      default: null,
+    },
+    subscriptionStartDate: {
+      type: Date,
+      default: null,
+    },
+    subscriptionEndDate: {
+      type: Date,
+      default: null,
+    },
+    tweetLimit: {
+      type: Number,
+      default: null,
+    },
   },
   { timestamps: true }
 );
+
+transactionSchema.index({ userId: 1, createdAt: -1 });
 
 export default mongoose.models.Transaction ||
   mongoose.model("Transaction", transactionSchema);

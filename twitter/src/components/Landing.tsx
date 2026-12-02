@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { ShieldCheck, Zap, Globe, Crown, Sparkles } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Button } from "./ui/button";
 import AuthModal from "./Authmodel";
 import { MavixIcon, MavixLogo } from "./MavixLogo";
@@ -33,6 +34,7 @@ function renderFeatureIcon(icon?: string) {
 }
 
 export default function LandingPage() {
+  const { t } = useTranslation();
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "signup">("signup");
   const [siteContent, setSiteContent] =
@@ -72,13 +74,13 @@ export default function LandingPage() {
             href="/about"
             className="text-sm font-medium text-muted-foreground hover:text-[#00B8FF] transition-colors hidden sm:inline"
           >
-            About
+            {t("landing.about")}
           </Link>
           <Link
             href="/subscription"
             className="text-sm font-medium text-muted-foreground hover:text-[#00B8FF] transition-colors hidden sm:inline"
           >
-            Plans
+            {t("landing.plans")}
           </Link>
           <ThemeToggle />
         </div>
@@ -150,7 +152,7 @@ export default function LandingPage() {
                     d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
                   />
                 </svg>
-                Continue with Google
+                {t("landing.continueWithGoogle")}
               </Button>
 
               <div className="relative py-1">
@@ -159,7 +161,7 @@ export default function LandingPage() {
                 </div>
                 <div className="relative flex justify-center text-xs uppercase">
                   <span className="bg-background px-3 text-muted-foreground font-medium">
-                    or
+                    {t("landing.or")}
                   </span>
                 </div>
               </div>
@@ -168,13 +170,13 @@ export default function LandingPage() {
                 className="w-full mavix-gradient-bg text-white font-semibold py-3 rounded-full text-base h-12 shadow-[0_8px_28px_rgba(0,184,255,0.28)] border-0 transition-all"
                 onClick={() => openAuthModal("signup")}
               >
-                Create account
+                {t("landing.createAccount")}
               </Button>
             </div>
 
             <div className="space-y-4 pt-2 max-w-sm">
               <p className="text-base font-bold text-foreground">
-                Already have an account?
+                {t("landing.alreadyHaveAccount")}
               </p>
 
               <Button
@@ -182,7 +184,7 @@ export default function LandingPage() {
                 className="w-full py-3 rounded-full border-border bg-card/50 hover:bg-accent hover:border-[#00B8FF]/60 text-[#00B8FF] font-semibold text-base h-12 transition-all"
                 onClick={() => openAuthModal("login")}
               >
-                Log In
+                {t("landing.logIn")}
               </Button>
 
               <div className="flex items-center justify-between text-sm">
@@ -191,13 +193,13 @@ export default function LandingPage() {
                   onClick={() => router.push("/forgot-password")}
                   className="text-[#00B8FF] hover:text-[#7047FF] font-medium transition-colors cursor-pointer"
                 >
-                  Forgot Password?
+                  {t("landing.forgotPassword")}
                 </button>
                 <Link
                   href="/signup"
                   className="text-muted-foreground hover:text-foreground font-medium transition-colors"
                 >
-                  Full signup page →
+                  {t("landing.fullSignupPage")} →
                 </Link>
               </div>
             </div>

@@ -1,20 +1,49 @@
 import PDFDocument from "pdfkit";
 import fs from "fs";
 import path from "path";
+import { formatIstDateTime } from "./istTime.js";
 
 /**
- * Generates a PDF invoice on disk inside `backend/invoices/` and resolves
- * once the file stream finishes writing.
+ * Generates a detailed PDF invoice on disk inside `backend/invoices/` containing
+ * user information, transaction ID, order ID, plan, amount, payment date,
+ * and subscription details.
  */
-export async function generateInvoice(userId, plan, amountInr, txnId) {
+export async function generateInvoice(arg1, legacyPlan, legacyAmountInr, legacyTxnId) {
+  const details =
+    arg1 && typeof arg1 === "object" && !arg1._bsontype
+      ? arg1
+      : {
+          userId: arg1,
+          plan: legacyPlan,
+          amountInr: legacyAmountInr,
+          txnId: legacyTxnId,
+        };
+
+  const user = details.user || {};
+  const userId = details.userId || user._id || "N/A";
+  const plan = String(details.plan || "BRONZE").toUpperCase();
+  const amountInr = Number(details.amountInr ?? 0);
+  const txnId = details.razorpayPaymentId || details.txnId || "N/A";
+  const orderId = details.razorpayOrderId || "N/A";
+  const invoiceNumber =
+    details.invoiceNumber ||
+    `MVX-INV-${String(txnId).replace(/[^a-zA-Z0-9_-]/g, "_").slice(-12)}`;
+  const paymentDate = details.paymentDate ? new Date(details.paymentDate) : new Date();
+  const startDate = details.startDate ? new Date(details.startDate) : paymentDate;
+  const endDate = details.endDate ? new Date(details.endDate) : null;
+  const tweetLimitText =
+    details.tweetLimit === -1
+      ? "Unlimited tweets / month"
+      : `${details.tweetLimit ?? 1} tweets / month`;
+
   const dir = path.resolve("invoices");
   fs.mkdirSync(dir, { recursive: true });
 
-  const safeTxn = String(txnId).replace(/[^a-zA-Z0-9_-]/g, "_");
-  const filePath = path.join(dir, `${safeTxn}.pdf`);
+  const safeName = String(invoiceNumber).replace(/[^a-zA-Z0-9_-]/g, "_");
+  const filePath = path.join(dir, `${safeName}.pdf`);
 
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ margin: 50 });
+    const doc = new PDFDocument({ margin: 48, size: "A4" });
     const stream = fs.createWriteStream(filePath);
 
     stream.on("finish", () => resolve(filePath));
@@ -22,14 +51,75 @@ export async function generateInvoice(userId, plan, amountInr, txnId) {
 
     doc.pipe(stream);
 
-    doc.fontSize(22).text("Mavix Premium — Subscription Invoice");
-    doc.moveDown();
-    doc.fontSize(12);
-    doc.text(`User ID: ${userId}`);
-    doc.text(`Plan: ${plan}`);
-    doc.text(`Amount Paid: INR ${amountInr}`);
-    doc.text(`Payment / Transaction ID: ${txnId}`);
-    doc.text(`Issued At: ${new Date().toUTCString()}`);
+    // Header banner
+    doc
+      .fontSize(22)
+      .fillColor("#050B1A")
+      .text("MAVIX", { continued: true })
+      .fillColor("#0088CC")
+      .text("  —  Subscription Invoice");
+    doc
+      .fontSize(10)
+      .fillColor("#52607D")
+      .text("Connect. Share. Explore.  |  Razorpay Test Mode Receipt");
+    doc.moveDown(1);
+
+    doc
+      .moveTo(48, doc.y)
+      .lineTo(547, doc.y)
+      .strokeColor("#DCE5F5")
+      .stroke();
+    doc.moveDown(1);
+
+    // Invoice metadata
+    doc.fontSize(11).fillColor("#050B1A");
+    doc.text(`Invoice Number: ${invoiceNumber}`);
+    doc.text(`Payment Status: PAID (Verified)`);
+    doc.text(`Payment Date (IST): ${formatIstDateTime(paymentDate)}`);
+    doc.text(`Payment Date (UTC): ${paymentDate.toUTCString()}`);
+    doc.moveDown(1);
+
+    // Customer information
+    doc.fontSize(13).fillColor("#0088CC").text("Billed To (User Information)");
+    doc.moveDown(0.3);
+    doc.fontSize(11).fillColor("#050B1A");
+    if (user.displayName) doc.text(`Full Name: ${user.displayName}`);
+    if (user.username) doc.text(`Username: @${user.username}`);
+    if (user.email) doc.text(`Email: ${user.email}`);
+    if (user.phone) doc.text(`Phone: ${user.phone}`);
+    doc.text(`Account ID: ${String(userId)}`);
+    doc.moveDown(1);
+
+    // Transaction & Subscription Details
+    doc.fontSize(13).fillColor("#0088CC").text("Transaction & Subscription Details");
+    doc.moveDown(0.3);
+    doc.fontSize(11).fillColor("#050B1A");
+    doc.text(`Subscription Plan: ${plan}`);
+    doc.text(`Amount Paid: INR ${amountInr.toLocaleString("en-IN")}`);
+    doc.text(`Currency: INR`);
+    doc.text(`Transaction ID (Razorpay Payment ID): ${txnId}`);
+    doc.text(`Razorpay Order ID: ${orderId}`);
+    doc.text(`Tweet Allowance: ${tweetLimitText}`);
+    doc.text(`Subscription Start: ${formatIstDateTime(startDate)}`);
+    if (endDate) {
+      doc.text(`Next Renewal / Expiry: ${formatIstDateTime(endDate)}`);
+    }
+    doc.moveDown(1.5);
+
+    doc
+      .moveTo(48, doc.y)
+      .lineTo(547, doc.y)
+      .strokeColor("#DCE5F5")
+      .stroke();
+    doc.moveDown(0.8);
+
+    doc
+      .fontSize(9)
+      .fillColor("#52607D")
+      .text(
+        "This invoice was automatically generated by Mavix after server-side Razorpay signature and capture verification (Test Mode). Thank you for supporting Mavix!"
+      );
+
     doc.end();
   });
 }

@@ -1,28 +1,50 @@
+import crypto from "crypto";
 import express from "express";
 import multer from "multer";
+import os from "os";
+import path from "path";
 import requireAuthUser, { requireActiveUser } from "../middlewares/requireAuthUser.js";
+import { createRateLimiter } from "../middlewares/rateLimiter.js";
 import User from "../modals/user.js";
+import MediaUpload from "../modals/MediaUpload.js";
 import {
-  uploadMediaBuffer,
+  uploadMediaFile,
   deleteMediaAsset,
   isOwnedPublicId,
+  removeTempUploadFile,
 } from "../services/mediaService.js";
+import {
+  createScopedVerificationToken,
+  verifyScopedVerificationToken,
+} from "../services/otpService.js";
+import {
+  getWindowMetadata,
+  isWithinAudioUploadWindow,
+} from "../utils/istTime.js";
+import { MAX_AUDIO_SIZE_BYTES } from "../utils/audioInspector.js";
 import { formatSafeUser } from "../utils/userSerializer.js";
 
 const router = express.Router();
 
-function isWithinISTAudioWindow() {
-  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date());
-  const hour = Number(parts.find((part) => part.type === "hour")?.value);
-  const minute = Number(parts.find((part) => part.type === "minute")?.value);
-  const totalMinutes = hour * 60 + minute;
-  return totalMinutes >= 840 && totalMinutes < 1140;
-}
+const uploadLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  keyGenerator: (req) => `upload:${req.currentUser?._id || req.ip}`,
+  message: "Too many media uploads. Please slow down.",
+});
+
+const storage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, os.tmpdir()),
+  filename: (_req, file, cb) => {
+    const safeExt = path.extname(file.originalname || "").slice(0, 12);
+    cb(null, `mvx_${Date.now()}_${crypto.randomUUID()}${safeExt}`);
+  },
+});
 
 const upload = multer({
-  storage: multer.memoryStorage(),
+  storage,
   limits: {
-    fileSize: 100 * 1024 * 1024, // Audio ceiling; per-category limits are enforced below.
+    fileSize: MAX_AUDIO_SIZE_BYTES, // 100 MB ceiling; image/avatar caps enforced in mediaService
   },
 });
 
@@ -35,6 +57,11 @@ function acceptSingleMedia(req, res, next) {
 
   handler(req, res, (err) => {
     if (err instanceof multer.MulterError) {
+      if (err.code === "LIMIT_FILE_SIZE") {
+        return res.status(400).json({
+          error: "File exceeds maximum allowed size of 100 MB",
+        });
+      }
       return res.status(400).json({ error: err.message });
     }
     if (err) {
@@ -47,19 +74,56 @@ function acceptSingleMedia(req, res, next) {
   });
 }
 
+function enforceAudioWindow(req, res, next) {
+  const now = new Date();
+  if (!isWithinAudioUploadWindow(now)) {
+    return res.status(403).json({
+      error: "Audio uploads are allowed only between 2:00 PM and 7:00 PM IST.",
+      code: "AUDIO_WINDOW_CLOSED",
+      ...getWindowMetadata("audio", now),
+    });
+  }
+  next();
+}
+
+function enforceAudioOtpToken(req, res, next) {
+  try {
+    const rawToken =
+      req.headers["x-audio-otp-token"] || req.body?.audioVerificationToken;
+    const payload = verifyScopedVerificationToken(rawToken, {
+      userId: req.currentUser._id,
+      purpose: "audio-tweet",
+    });
+    req.audioOtpPayload = payload;
+    next();
+  } catch (err) {
+    return res.status(403).json({
+      error:
+        "Email OTP verification is required before uploading audio. Verify your OTP first.",
+      code: "AUDIO_OTP_REQUIRED",
+    });
+  }
+}
+
+/**
+ * GET /api/media/audio/window-status
+ */
+router.get("/audio/window-status", (req, res) => {
+  return res.json(getWindowMetadata("audio", new Date()));
+});
+
 /**
  * POST /api/media/upload/avatar
- * Uploads and optimizes a user profile avatar, replaces previous owned avatar in Cloudinary,
- * and saves the secure URL on the MongoDB User document.
  */
 router.post(
   "/upload/avatar",
   requireAuthUser,
   requireActiveUser,
+  uploadLimiter,
   acceptSingleMedia,
   async (req, res) => {
     try {
-      const uploaded = await uploadMediaBuffer(req.uploadedFile, {
+      const uploaded = await uploadMediaFile(req.uploadedFile, {
         userId: req.currentUser._id,
         category: "avatar",
       });
@@ -94,22 +158,24 @@ router.post(
       return res
         .status(err.statusCode || 500)
         .json({ error: err.message || "Avatar upload failed" });
+    } finally {
+      await removeTempUploadFile(req.uploadedFile);
     }
   }
 );
 
 /**
  * POST /api/media/upload/image
- * Uploads a tweet image to Cloudinary and returns its secure URL + publicId.
  */
 router.post(
   "/upload/image",
   requireAuthUser,
   requireActiveUser,
+  uploadLimiter,
   acceptSingleMedia,
   async (req, res) => {
     try {
-      const uploaded = await uploadMediaBuffer(req.uploadedFile, {
+      const uploaded = await uploadMediaFile(req.uploadedFile, {
         userId: req.currentUser._id,
         category: "image",
       });
@@ -122,51 +188,77 @@ router.post(
       return res
         .status(err.statusCode || 500)
         .json({ error: err.message || "Image upload failed" });
+    } finally {
+      await removeTempUploadFile(req.uploadedFile);
     }
   }
 );
 
 /**
  * POST /api/media/upload/audio
- * Uploads an audio tweet file to Cloudinary and returns its secure URL + publicId.
+ * Enforces:
+ * - Authenticated active user
+ * - 2:00 PM – 7:00 PM IST window
+ * - Verified email OTP token (`x-audio-otp-token`)
+ * - Max 100 MB file size, valid audio format magic bytes, max 5 minutes (300s) duration
  */
 router.post(
   "/upload/audio",
   requireAuthUser,
   requireActiveUser,
+  uploadLimiter,
+  enforceAudioWindow,
+  enforceAudioOtpToken,
   acceptSingleMedia,
   async (req, res) => {
     try {
-      if (!isWithinISTAudioWindow()) {
-        return res.status(403).json({ error: "Audio tweets are allowed only between 2 PM and 7 PM IST." });
-      }
-      const duration = Number(req.body?.audioDuration);
-      if (!Number.isFinite(duration) || duration <= 0 || duration > 300) {
-        return res.status(400).json({ error: "Audio duration must be greater than 0 and no more than 5 minutes." });
-      }
-      const verifiedUser = await User.exists({
-        _id: req.currentUser._id,
-        audioOtpVerifiedUntil: { $gt: new Date() },
-      });
-      if (!verifiedUser) {
-        return res.status(403).json({ error: "Verify the email OTP before uploading an audio tweet." });
-      }
-      const uploaded = await uploadMediaBuffer(req.uploadedFile, {
+      const uploaded = await uploadMediaFile(req.uploadedFile, {
         userId: req.currentUser._id,
         category: "audio",
       });
-      return res.status(200).json({ url: uploaded.url, publicId: uploaded.publicId });
+
+      const record = await MediaUpload.create({
+        userId: req.currentUser._id,
+        category: "audio",
+        publicId: uploaded.publicId,
+        url: uploaded.url,
+        format: uploaded.format,
+        bytes: uploaded.bytes,
+        durationSeconds: uploaded.durationSeconds,
+        verifiedByOtp: true,
+      });
+
+      const audioAttachmentToken = createScopedVerificationToken({
+        userId: req.currentUser._id,
+        purpose: "audio-attachment",
+        expiresIn: "30m",
+        extra: {
+          publicId: uploaded.publicId,
+          mediaUploadId: String(record._id),
+          durationSeconds: uploaded.durationSeconds,
+        },
+      });
+
+      return res.status(200).json({
+        url: uploaded.url,
+        publicId: uploaded.publicId,
+        format: uploaded.format,
+        bytes: uploaded.bytes,
+        durationSeconds: uploaded.durationSeconds,
+        audioAttachmentToken,
+      });
     } catch (err) {
       return res
         .status(err.statusCode || 500)
         .json({ error: err.message || "Audio upload failed" });
+    } finally {
+      await removeTempUploadFile(req.uploadedFile);
     }
   }
 );
 
 /**
  * DELETE /api/media
- * Deletes a Cloudinary asset ONLY if its publicId is owned by req.currentUser.
  */
 router.delete("/", requireAuthUser, async (req, res) => {
   try {
@@ -185,7 +277,10 @@ router.delete("/", requireAuthUser, async (req, res) => {
       resourceType ||
       (publicId.startsWith("mavix/audio/") ? "video" : "image");
 
-    await deleteMediaAsset(publicId, inferredType);
+    await Promise.all([
+      deleteMediaAsset(publicId, inferredType),
+      MediaUpload.deleteOne({ publicId, userId: req.currentUser._id }),
+    ]);
     return res.json({ deleted: true, publicId });
   } catch (err) {
     return res

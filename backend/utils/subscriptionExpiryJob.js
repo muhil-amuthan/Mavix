@@ -1,5 +1,6 @@
 import cron from "node-cron";
 import Subscription from "../modals/Subscription.js";
+import SubscriptionHistory from "../modals/SubscriptionHistory.js";
 import User from "../modals/user.js";
 
 cron.schedule("0 0 * * *", async () => {
@@ -15,6 +16,11 @@ cron.schedule("0 0 * * *", async () => {
       sub.tweetsUsed = 0;
       sub.status = "EXPIRED";
       await sub.save();
+
+      await SubscriptionHistory.updateMany(
+        { userId: sub.userId, status: "ACTIVE" },
+        { $set: { status: "EXPIRED" } }
+      );
 
       const owner = await User.findById(sub.userId);
       if (owner) {

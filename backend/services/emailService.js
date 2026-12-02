@@ -49,10 +49,16 @@ export async function sendSecurityAlertEmail({ to, title, message }) {
   return await sendMail({ to, ...template });
 }
 
-export async function sendSubscriptionInvoiceEmail({ to, plan, attachmentPath }) {
-  const template = buildSubscriptionInvoiceEmail({ plan });
-  const attachments = attachmentPath
-    ? [{ filename: "mavix-invoice.pdf", path: attachmentPath }]
-    : [];
+export async function sendSubscriptionInvoiceEmail({
+  to,
+  plan,
+  attachmentPath,
+  invoiceData = {},
+}) {
+  const template = buildSubscriptionInvoiceEmail({ plan, ...invoiceData });
+  const filename = invoiceData?.invoiceNumber
+    ? `${invoiceData.invoiceNumber}.pdf`
+    : "mavix-invoice.pdf";
+  const attachments = attachmentPath ? [{ filename, path: attachmentPath }] : [];
   return await sendMail({ to, ...template, attachments });
 }

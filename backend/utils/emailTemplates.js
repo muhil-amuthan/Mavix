@@ -186,22 +186,80 @@ export function buildSecurityAlertEmail({ title, message }) {
   return { subject, html, text };
 }
 
-export function buildSubscriptionInvoiceEmail({ plan = "Premium" }) {
+export function buildSubscriptionInvoiceEmail({
+  plan = "Premium",
+  invoiceNumber = null,
+  customerName = null,
+  customerEmail = null,
+  username = null,
+  amountInr = null,
+  transactionId = null,
+  orderId = null,
+  paymentDateText = null,
+  startDateText = null,
+  renewalDateText = null,
+  tweetLimitText = null,
+} = {}) {
   const safePlan = escapeHtml(plan);
-  const subject = `Mavix ${plan} Subscription Activated`;
+  const subject = invoiceNumber
+    ? `Mavix ${plan} Subscription Invoice (${invoiceNumber})`
+    : `Mavix ${plan} Subscription Activated`;
+
+  const rows = [
+    invoiceNumber ? ["Invoice Number", invoiceNumber] : null,
+    customerName ? ["Customer Name", customerName] : null,
+    username ? ["Username", `@${username}`] : null,
+    customerEmail ? ["Account Email", customerEmail] : null,
+    ["Plan", `Mavix ${plan}`],
+    amountInr !== null && amountInr !== undefined
+      ? ["Amount Paid", `INR ${amountInr}`]
+      : null,
+    transactionId ? ["Transaction ID", transactionId] : null,
+    orderId ? ["Razorpay Order ID", orderId] : null,
+    paymentDateText ? ["Payment Date", paymentDateText] : null,
+    startDateText ? ["Subscription Start", startDateText] : null,
+    renewalDateText ? ["Renewal / Expiry Date", renewalDateText] : null,
+    tweetLimitText ? ["Monthly Tweet Limit", tweetLimitText] : null,
+  ].filter(Boolean);
+
+  const detailsTableHtml = rows
+    .map(
+      ([label, val]) => `
+        <tr>
+          <td style="padding:8px 12px;border-bottom:1px solid #1E2E54;color:#8E9EC2;font-size:13px;">${escapeHtml(
+            label
+          )}</td>
+          <td style="padding:8px 12px;border-bottom:1px solid #1E2E54;color:#F8FAFF;font-size:13px;font-weight:600;text-align:right;">${escapeHtml(
+            val
+          )}</td>
+        </tr>`
+    )
+    .join("");
 
   const html = wrapMavixTemplate({
     title: subject,
     previewText: `Your Mavix ${plan} subscription is now active.`,
     bodyHtml: `
-      <h1 style="margin:0 0 12px 0;font-size:22px;font-weight:800;color:#F8FAFF;">Subscription Activated</h1>
-      <p style="margin:0 0 16px 0;font-size:15px;line-height:1.6;color:#C7D3EB;">
-        Thank you for upgrading to <strong style="color:#00B8FF;">Mavix ${safePlan}</strong>. Your invoice is attached to this email.
+      <h1 style="margin:0 0 12px 0;font-size:22px;font-weight:800;color:#F8FAFF;">Subscription Invoice &amp; Confirmation</h1>
+      <p style="margin:0 0 18px 0;font-size:15px;line-height:1.6;color:#C7D3EB;">
+        Thank you for upgrading to <strong style="color:#00B8FF;">Mavix ${safePlan}</strong>. Your payment has been verified and your PDF invoice is attached to this email.
+      </p>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#050B1A;border:1px solid #1E2E54;border-radius:12px;overflow:hidden;margin-bottom:18px;">
+        ${detailsTableHtml}
+      </table>
+      <p style="margin:0;font-size:12px;color:#8E9EC2;">
+        Razorpay Test Mode transaction. Please keep this invoice for your subscription records.
       </p>
     `,
   });
 
-  const text = `Your Mavix ${plan} subscription is now active. Please see the attached invoice.`;
+  const textLines = [
+    `Mavix ${plan} Subscription Activated`,
+    "",
+    ...rows.map(([label, val]) => `${label}: ${val}`),
+    "",
+    "Please find your PDF invoice attached.",
+  ];
 
-  return { subject, html, text };
+  return { subject, html, text: textLines.join("\n") };
 }

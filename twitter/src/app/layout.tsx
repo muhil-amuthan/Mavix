@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 import "./globals.css";
 import I18nProvider from "@/components/I18nProvider";
+import ChromeOtpModal from "@/components/ChromeOtpModal";
 import { ThemeProvider } from "@/context/ThemeContext";
 import { AuthProvider } from "@/context/AuthContext";
 import { MAVIX_BRAND } from "@/lib/brand";
@@ -50,7 +51,10 @@ export default function RootLayout({
       <body className="min-h-screen bg-background text-foreground antialiased">
         <ThemeProvider>
           <AuthProvider>
-            <I18nProvider>{children}</I18nProvider>
+            <I18nProvider>
+              {children}
+              <ChromeOtpModal />
+            </I18nProvider>
           </AuthProvider>
         </ThemeProvider>
 

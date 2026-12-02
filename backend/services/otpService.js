@@ -1,7 +1,10 @@
 import crypto from "crypto";
+import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import Otp from "../modals/Otp.js";
 import { sendOtpEmail } from "./emailService.js";
+import { sendSmsOtp, isSmsConfigured } from "./smsService.js";
+import { isMailerConfigured } from "../config/mailer.js";
 
 const DEFAULT_EXPIRY_MS = 5 * 60 * 1000; // 5 minutes
 const DEFAULT_COOLDOWN_MS = 30 * 1000; // 30 seconds between resends
@@ -9,7 +12,7 @@ const DEFAULT_WINDOW_MS = 15 * 60 * 1000; // 15-minute resend window
 const MAX_RESENDS_PER_WINDOW = 3;
 const MAX_VERIFY_ATTEMPTS = 5;
 
-// Fallback in-memory hashed store used ONLY when MongoDB is not connected
+// Fallback in-memory hashed store used ONLY when MongoDB is disconnected (e.g. unit tests)
 const memoryOtpStore = new Map();
 
 function getOtpSecret() {
@@ -20,8 +23,15 @@ export function generateSecureOtp() {
   return crypto.randomInt(100000, 1000000).toString();
 }
 
-export function hashOtp({ email, purpose, otp }) {
-  const normalized = `${String(email).trim().toLowerCase()}:${purpose}:${String(otp).trim()}`;
+export function normalizeTarget({ channel = "email", target, email, phone }) {
+  const raw = target ?? (channel === "sms" ? phone : email);
+  const str = String(raw || "").trim();
+  return channel === "email" ? str.toLowerCase() : str;
+}
+
+export function hashOtp({ channel = "email", target, email, purpose, otp }) {
+  const effectiveTarget = normalizeTarget({ channel, target, email });
+  const normalized = `${channel}:${effectiveTarget}:${purpose}:${String(otp).trim()}`;
   return crypto
     .createHmac("sha256", getOtpSecret())
     .update(normalized)
@@ -41,31 +51,134 @@ function isMongoReady() {
 }
 
 /**
- * Generates, hashes, rate-limits, stores, and emails a 6-digit OTP.
- * Never returns or logs the raw OTP.
+ * Issues a short-lived signed verification token after an OTP succeeds
+ * (e.g., unlocking audio upload or sensitive actions).
  */
-export async function issueOtp({
-  email,
-  userId = null,
-  purpose = "general",
-  purposeLabel = "Verification",
-  expiryMs = DEFAULT_EXPIRY_MS,
-  cooldownMs = DEFAULT_COOLDOWN_MS,
-  maxResends = MAX_RESENDS_PER_WINDOW,
-  skipEmail = false,
+export function createScopedVerificationToken({
+  userId,
+  purpose,
+  expiresIn = "15m",
+  extra = {},
 }) {
-  const normalizedEmail = String(email || "").trim().toLowerCase();
-  if (!normalizedEmail || !normalizedEmail.includes("@")) {
-    const err = new Error("Valid email address is required");
-    err.statusCode = 400;
+  return jwt.sign(
+    {
+      sub: String(userId),
+      purpose,
+      jti: crypto.randomUUID(),
+      ...extra,
+    },
+    getOtpSecret(),
+    { expiresIn }
+  );
+}
+
+export function verifyScopedVerificationToken(
+  token,
+  { userId, purpose } = {}
+) {
+  if (!token || typeof token !== "string") {
+    const err = new Error("Verification token is required");
+    err.statusCode = 403;
     throw err;
   }
 
+  let payload;
+  try {
+    payload = jwt.verify(token.trim(), getOtpSecret());
+  } catch {
+    const err = new Error("Invalid or expired verification token");
+    err.statusCode = 403;
+    throw err;
+  }
+
+  if (purpose && payload.purpose !== purpose) {
+    const err = new Error("Verification token purpose mismatch");
+    err.statusCode = 403;
+    throw err;
+  }
+
+  if (userId && String(payload.sub) !== String(userId)) {
+    const err = new Error("Verification token does not belong to current user");
+    err.statusCode = 403;
+    throw err;
+  }
+
+  return payload;
+}
+
+/**
+ * Generates, hashes, rate-limits, stores, and delivers a 6-digit OTP via email or SMS.
+ * Never returns or logs the raw OTP.
+ */
+export async function issueOtp({
+  channel = "email",
+  target,
+  email,
+  phone,
+  userId = null,
+  purpose = "general",
+  purposeLabel = "Verification",
+  metadata = {},
+  expiryMs = DEFAULT_EXPIRY_MS,
+  cooldownMs = DEFAULT_COOLDOWN_MS,
+  maxResends = MAX_RESENDS_PER_WINDOW,
+  maxAttempts = MAX_VERIFY_ATTEMPTS,
+  skipEmail = false,
+  skipDelivery = false,
+}) {
+  const effectiveChannel = channel === "sms" ? "sms" : "email";
+  const normalizedTarget = normalizeTarget({
+    channel: effectiveChannel,
+    target,
+    email,
+    phone,
+  });
+
+  if (effectiveChannel === "email") {
+    if (!normalizedTarget || !normalizedTarget.includes("@")) {
+      const err = new Error("Valid email address is required");
+      err.statusCode = 400;
+      throw err;
+    }
+  } else {
+    if (!normalizedTarget || normalizedTarget.length < 7) {
+      const err = new Error("Valid mobile number is required");
+      err.statusCode = 400;
+      throw err;
+    }
+  }
+
+  const shouldSkipDelivery = Boolean(skipDelivery || skipEmail);
+
+  // Check transport configuration BEFORE writing record or consuming rate-limit quota
+  if (!shouldSkipDelivery) {
+    if (effectiveChannel === "email" && !isMailerConfigured()) {
+      const err = new Error(
+        "Email OTP service (Gmail SMTP) is not configured on the server."
+      );
+      err.statusCode = 503;
+      err.code = "EMAIL_NOT_CONFIGURED";
+      throw err;
+    }
+    if (effectiveChannel === "sms" && !isSmsConfigured()) {
+      const err = new Error(
+        "SMS delivery service is not configured. Configure TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_PHONE_NUMBER in backend/.env."
+      );
+      err.statusCode = 503;
+      err.code = "SMS_NOT_CONFIGURED";
+      throw err;
+    }
+  }
+
   const now = Date.now();
-  const key = `${normalizedEmail}:${purpose}`;
+  const key = `${effectiveChannel}:${normalizedTarget}:${purpose}`;
 
   let existing = isMongoReady()
-    ? await Otp.findOne({ email: normalizedEmail, purpose })
+    ? await Otp.findOne({
+        channel: effectiveChannel,
+        target: normalizedTarget,
+        purpose,
+      })
     : memoryOtpStore.get(key) || null;
 
   let resendCount = 1;
@@ -82,7 +195,9 @@ export async function issueOtp({
       throw err;
     }
 
-    const existingWindowStartMs = new Date(existing.windowStart || now).getTime();
+    const existingWindowStartMs = new Date(
+      existing.windowStart || now
+    ).getTime();
     if (now - existingWindowStartMs < DEFAULT_WINDOW_MS) {
       if ((existing.resendCount || 1) >= maxResends) {
         const err = new Error(
@@ -97,17 +212,25 @@ export async function issueOtp({
   }
 
   const otp = generateSecureOtp();
-  const otpHash = hashOtp({ email: normalizedEmail, purpose, otp });
+  const otpHash = hashOtp({
+    channel: effectiveChannel,
+    target: normalizedTarget,
+    purpose,
+    otp,
+  });
   const expiresAt = new Date(now + expiryMs);
 
   const recordData = {
     userId: userId || null,
-    email: normalizedEmail,
+    channel: effectiveChannel,
+    target: normalizedTarget,
+    email: effectiveChannel === "email" ? normalizedTarget : null,
     purpose,
+    metadata: metadata || {},
     otpHash,
     expiresAt,
     attempts: 0,
-    maxAttempts: MAX_VERIFY_ATTEMPTS,
+    maxAttempts,
     resendCount,
     windowStart,
     lastSentAt: new Date(now),
@@ -116,7 +239,7 @@ export async function issueOtp({
 
   if (isMongoReady()) {
     await Otp.findOneAndUpdate(
-      { email: normalizedEmail, purpose },
+      { channel: effectiveChannel, target: normalizedTarget, purpose },
       { $set: recordData },
       { upsert: true, new: true }
     );
@@ -124,47 +247,84 @@ export async function issueOtp({
     memoryOtpStore.set(key, recordData);
   }
 
-  if (!skipEmail) {
-    await sendOtpEmail({
-      to: normalizedEmail,
-      otp,
-      purpose: purposeLabel,
-      expiresMinutes: Math.max(1, Math.round(expiryMs / 60000)),
-    });
+  if (!shouldSkipDelivery) {
+    const expiresMinutes = Math.max(1, Math.round(expiryMs / 60000));
+    try {
+      if (effectiveChannel === "email") {
+        await sendOtpEmail({
+          to: normalizedTarget,
+          otp,
+          purpose: purposeLabel,
+          expiresMinutes,
+        });
+      } else {
+        await sendSmsOtp({
+          to: normalizedTarget,
+          otp,
+          purpose: purposeLabel,
+          expiresMinutes,
+        });
+      }
+    } catch (deliveryErr) {
+      // Roll back stored OTP if external delivery failed so retry quota isn't wasted
+      if (isMongoReady()) {
+        await Otp.deleteOne({
+          channel: effectiveChannel,
+          target: normalizedTarget,
+          purpose,
+        }).catch(() => {});
+      } else {
+        memoryOtpStore.delete(key);
+      }
+      throw deliveryErr;
+    }
   }
 
   return {
     sent: true,
+    channel: effectiveChannel,
     expiresAt,
     resendCount,
     maxResends,
-    // Internal helper return used ONLY by test scripts when skipEmail=true;
-    // route handlers MUST NOT serialize or return this.
-    ...(skipEmail ? { _testOnlyOtp: otp } : {}),
+    ...(shouldSkipDelivery ? { _testOnlyOtp: otp } : {}),
   };
 }
 
 /**
  * Verifies a user-submitted OTP against its stored hash, enforcing expiry,
- * max verification attempts, and single-use consumption.
+ * max verification attempts, metadata constraints, and single-use consumption.
  */
 export async function validateAndConsumeOtp({
+  channel = "email",
+  target,
   email,
+  phone,
   otp,
   purpose = "general",
+  expectedMetadata = null,
 }) {
-  const normalizedEmail = String(email || "").trim().toLowerCase();
+  const effectiveChannel = channel === "sms" ? "sms" : "email";
+  const normalizedTarget = normalizeTarget({
+    channel: effectiveChannel,
+    target,
+    email,
+    phone,
+  });
   const submittedOtp = String(otp || "").trim();
 
-  if (!normalizedEmail || !submittedOtp) {
-    const err = new Error("Email and OTP are required");
+  if (!normalizedTarget || !submittedOtp) {
+    const err = new Error("Verification target and OTP are required");
     err.statusCode = 400;
     throw err;
   }
 
-  const key = `${normalizedEmail}:${purpose}`;
+  const key = `${effectiveChannel}:${normalizedTarget}:${purpose}`;
   const record = isMongoReady()
-    ? await Otp.findOne({ email: normalizedEmail, purpose })
+    ? await Otp.findOne({
+        channel: effectiveChannel,
+        target: normalizedTarget,
+        purpose,
+      })
     : memoryOtpStore.get(key) || null;
 
   if (!record || record.used) {
@@ -192,8 +352,19 @@ export async function validateAndConsumeOtp({
     throw err;
   }
 
+  if (expectedMetadata && typeof expectedMetadata === "object") {
+    for (const [metaKey, metaVal] of Object.entries(expectedMetadata)) {
+      if (record.metadata?.[metaKey] !== metaVal) {
+        const err = new Error("OTP verification context mismatch. Request a new OTP.");
+        err.statusCode = 400;
+        throw err;
+      }
+    }
+  }
+
   const candidateHash = hashOtp({
-    email: normalizedEmail,
+    channel: effectiveChannel,
+    target: normalizedTarget,
     purpose,
     otp: submittedOtp,
   });
@@ -234,7 +405,7 @@ export async function validateAndConsumeOtp({
     throw err;
   }
 
-  // Mark as used and remove so it can never be reused
+  // Mark as used so it can never be reused
   if (isMongoReady()) {
     await Otp.updateOne({ _id: record._id }, { $set: { used: true } });
   } else {
@@ -242,9 +413,14 @@ export async function validateAndConsumeOtp({
     memoryOtpStore.set(key, record);
   }
 
-  return { verified: true };
+  return {
+    verified: true,
+    channel: effectiveChannel,
+    metadata: record.metadata || {},
+  };
 }
 
-export function _clearMemoryOtpForTests(email, purpose = "general") {
-  memoryOtpStore.delete(`${String(email).trim().toLowerCase()}:${purpose}`);
+export function _clearMemoryOtpForTests(target, purpose = "general", channel = "email") {
+  const normalizedTarget = normalizeTarget({ channel, target });
+  memoryOtpStore.delete(`${channel}:${normalizedTarget}:${purpose}`);
 }

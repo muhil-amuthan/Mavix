@@ -59,7 +59,7 @@ export const handlePayment = async ({
       throw new Error("Unable to load Razorpay Checkout. Check your network.");
     }
 
-    // 2. Create order on backend (amount is determined strictly server-side)
+    // 2. Create order on backend (amount & IST time window enforced strictly server-side)
     const orderRes = await axios.post("/api/payment/create-order", {
       plan: normalizedPlan,
     });
@@ -69,7 +69,7 @@ export const handlePayment = async ({
       throw new Error("Invalid order response from backend");
     }
 
-    // 3. Configure and open Razorpay Standard Checkout
+    // 3. Configure and open Razorpay Standard Checkout (TEST MODE)
     const options = {
       key: keyId,
       amount: order.amount,
@@ -85,7 +85,15 @@ export const handlePayment = async ({
         color: "#00B8FF",
       },
       modal: {
-        ondismiss: () => {
+        ondismiss: async () => {
+          try {
+            await axios.post("/api/payment/payment-cancelled", {
+              razorpay_order_id: order.id,
+              reason: "Checkout closed by user",
+            });
+          } catch {
+            // Best-effort cancellation audit
+          }
           onDismiss?.();
         },
       },

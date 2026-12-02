@@ -5,10 +5,13 @@ import Tweet from "../modals/Tweet.js";
 import Comment from "../modals/Comment.js";
 import Notification from "../modals/Notification.js";
 import Report from "../modals/Report.js";
+import Subscription from "../modals/Subscription.js";
 import requireAuthUser, {
   optionalAuthUser,
   requireActiveUser,
 } from "../middlewares/requireAuthUser.js";
+import { createRateLimiter } from "../middlewares/rateLimiter.js";
+import { issueOtp, validateAndConsumeOtp } from "../services/otpService.js";
 import { createNotification } from "../utils/createNotification.js";
 import { deleteMediaAsset, isOwnedPublicId } from "../services/mediaService.js";
 import { getOrCreateSiteContent } from "../services/contentService.js";
@@ -208,6 +211,95 @@ router.post(
         return res.status(409).json({ error: "Username is already taken" });
       }
       return res.status(500).json({ error: error.message });
+    }
+  }
+);
+
+const phoneOtpLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  keyGenerator: (req) => `phone-otp:${req.currentUser?._id || req.ip}`,
+  message: "Too many mobile verification attempts. Please wait a few minutes.",
+});
+
+/** POST /api/users/phone/send-otp — Send SMS OTP to verify user's registered phone */
+router.post(
+  "/users/phone/send-otp",
+  requireAuthUser,
+  requireActiveUser,
+  phoneOtpLimiter,
+  async (req, res) => {
+    try {
+      const targetPhone = req.currentUser.phone;
+      if (!targetPhone) {
+        return res.status(400).json({
+          code: "PHONE_MISSING",
+          error: "Add a mobile number in your profile first.",
+        });
+      }
+
+      const result = await issueOtp({
+        channel: "sms",
+        target: targetPhone,
+        userId: req.currentUser._id,
+        purpose: "phone-verification",
+        purposeLabel: "Mobile Number Verification",
+      });
+
+      return res.json({
+        sent: true,
+        expiresAt: result.expiresAt,
+        message: "Verification OTP sent to your registered mobile number",
+      });
+    } catch (error) {
+      return res.status(error.statusCode || 500).json({
+        ...(error.code ? { code: error.code } : {}),
+        error: error.message || "Failed to send mobile verification OTP",
+      });
+    }
+  }
+);
+
+/** POST /api/users/phone/verify-otp — Verify mobile OTP and mark phoneVerified = true */
+router.post(
+  "/users/phone/verify-otp",
+  requireAuthUser,
+  requireActiveUser,
+  phoneOtpLimiter,
+  async (req, res) => {
+    try {
+      const targetPhone = req.currentUser.phone;
+      const otp = String(req.body?.otp || "").trim();
+
+      if (!targetPhone) {
+        return res.status(400).json({
+          verified: false,
+          error: "No mobile number registered on account",
+        });
+      }
+
+      await validateAndConsumeOtp({
+        channel: "sms",
+        target: targetPhone,
+        otp,
+        purpose: "phone-verification",
+      });
+
+      const updatedUser = await User.findByIdAndUpdate(
+        req.currentUser._id,
+        { $set: { phoneVerified: true } },
+        { new: true }
+      ).select("-password");
+
+      return res.json({
+        verified: true,
+        user: formatSafeUser(updatedUser),
+      });
+    } catch (error) {
+      return res.status(error.statusCode || 400).json({
+        verified: false,
+        error: error.message || "Invalid or expired OTP",
+      });
     }
   }
 );
@@ -624,9 +716,17 @@ router.delete(
       await Promise.all(cleanupTasks);
 
       if (req.currentUser.tweetsThisMonth > 0) {
-        await User.findByIdAndUpdate(req.currentUser._id, {
-          $inc: { tweetsThisMonth: -1 },
-        });
+        const decUser = await User.findByIdAndUpdate(
+          req.currentUser._id,
+          { $inc: { tweetsThisMonth: -1 } },
+          { new: true }
+        );
+        if (decUser) {
+          await Subscription.updateOne(
+            { userId: req.currentUser._id },
+            { $set: { tweetsUsed: Math.max(0, decUser.tweetsThisMonth) } }
+          ).catch(() => {});
+        }
       }
 
       return res.json({ deleted: true, tweetId });

@@ -91,6 +91,7 @@ export async function extractAndVerifyFirebaseToken(authHeader) {
   return {
     uid: payload.sub,
     email: payload.email ? String(payload.email).toLowerCase() : null,
+    emailVerified: Boolean(payload.email_verified),
     name: payload.name || null,
     picture: payload.picture || null,
     provider: payload.firebase?.sign_in_provider || "password",

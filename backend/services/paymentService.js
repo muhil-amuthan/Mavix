@@ -2,10 +2,16 @@ import crypto from "crypto";
 import { getRazorpayClient } from "../config/razorpay.js";
 import Transaction from "../modals/Transaction.js";
 import Subscription from "../modals/Subscription.js";
+import SubscriptionHistory from "../modals/SubscriptionHistory.js";
 import User from "../modals/user.js";
 import { generateInvoice } from "../utils/invoiceGenerator.js";
 import sendInvoiceMail from "../utils/sendInvoiceMail.js";
 import { isMailerConfigured } from "../config/mailer.js";
+import {
+  formatIstDateTime,
+  getIstDateKey,
+  isWithinPaymentWindow,
+} from "../utils/istTime.js";
 import {
   DEFAULT_SUBSCRIPTION_PLANS,
   getAllPlans,
@@ -32,6 +38,15 @@ function timingSafeEqualHex(a, b) {
   } catch {
     return false;
   }
+}
+
+export function buildInvoiceNumber(orderId) {
+  const datePart = getIstDateKey(new Date()).replace(/-/g, "");
+  const suffix = String(orderId || crypto.randomBytes(4).toString("hex"))
+    .replace(/[^a-zA-Z0-9]/g, "")
+    .slice(-8)
+    .toUpperCase();
+  return `MVX-INV-${datePart}-${suffix}`;
 }
 
 /**
@@ -79,10 +94,20 @@ export function verifyRazorpayWebhookSignature({
 
 /**
  * Creates a real Razorpay order (Test Mode) using server-side plan pricing,
- * and records a CREATED Transaction document in MongoDB.
+ * strictly within the 10:00 AM – 11:00 AM IST window.
  */
 export async function createRazorpayOrder({ user, planName }) {
-  const selectedPlan = (await resolvePlanFromDb(planName)) || resolvePlan(planName);
+  if (!isWithinPaymentWindow(new Date())) {
+    const err = new Error(
+      "Payments are allowed only between 10:00 AM and 11:00 AM IST."
+    );
+    err.statusCode = 403;
+    err.code = "PAYMENT_WINDOW_CLOSED";
+    throw err;
+  }
+
+  const selectedPlan =
+    (await resolvePlanFromDb(planName)) || resolvePlan(planName);
   if (!selectedPlan) {
     const err = new Error("Invalid subscription plan selected");
     err.statusCode = 400;
@@ -112,6 +137,7 @@ export async function createRazorpayOrder({ user, planName }) {
     razorpayOrderId: order.id,
     transactionId: order.id,
     status: "CREATED",
+    tweetLimit: selectedPlan.tweetLimit,
   });
 
   return {
@@ -123,10 +149,11 @@ export async function createRazorpayOrder({ user, planName }) {
 }
 
 /**
- * Activates a subscription + user quota + sends invoice email safely.
- * Guarded so it is only called after verified payment capture.
+ * Activates a subscription, records history, and generates/emails the invoice
+ * idempotently so duplicates are impossible even under concurrent callbacks/webhooks.
  */
 async function activateUserSubscription({
+  tx,
   userId,
   plan,
   razorpayOrderId,
@@ -137,10 +164,14 @@ async function activateUserSubscription({
     throw new Error("Invalid subscription plan");
   }
 
-  const startDate = new Date();
-  const endDate = new Date(
-    startDate.getTime() + selectedPlan.durationDays * 24 * 60 * 60 * 1000
-  );
+  const startDate = tx?.subscriptionStartDate
+    ? new Date(tx.subscriptionStartDate)
+    : new Date();
+  const endDate = tx?.subscriptionEndDate
+    ? new Date(tx.subscriptionEndDate)
+    : new Date(
+        startDate.getTime() + selectedPlan.durationDays * 24 * 60 * 60 * 1000
+      );
 
   const subscription = await Subscription.findOneAndUpdate(
     { userId },
@@ -178,6 +209,7 @@ async function activateUserSubscription({
       $set: {
         subscription: selectedPlan.name.toLowerCase(),
         tweetsThisMonth: 0,
+        tweetQuotaResetAt: endDate,
         subscriptionExpiry: endDate,
         ...badgeUpdate,
       },
@@ -185,27 +217,110 @@ async function activateUserSubscription({
     { new: true }
   ).select("-password");
 
-  // Generate PDF invoice & send email non-blockingly
-  try {
-    const invoicePath = await generateInvoice(
-      userId,
-      selectedPlan.name,
-      selectedPlan.priceInr,
-      razorpayPaymentId
+  const invoiceNumber =
+    tx?.invoiceNumber || buildInvoiceNumber(razorpayOrderId);
+
+  // Record subscription history once per order
+  const existingHistory = await SubscriptionHistory.findOne({
+    userId,
+    razorpayOrderId,
+  });
+  if (!existingHistory) {
+    await SubscriptionHistory.updateMany(
+      { userId, status: "ACTIVE" },
+      { $set: { status: "UPGRADED" } }
     );
-    if (updatedUser?.email && isMailerConfigured()) {
-      await sendInvoiceMail(updatedUser.email, invoicePath, selectedPlan.label);
+    await SubscriptionHistory.create({
+      userId,
+      plan: selectedPlan.name,
+      priceInr: selectedPlan.priceInr,
+      tweetLimit: selectedPlan.tweetLimit,
+      startDate,
+      endDate,
+      status: "ACTIVE",
+      transactionId: razorpayPaymentId,
+      razorpayOrderId,
+      razorpayPaymentId,
+      invoiceNumber,
+      source: "razorpay",
+    });
+  }
+
+  let invoicePath = tx?.invoicePath || null;
+
+  // Generate PDF invoice once (idempotent)
+  try {
+    if (!tx?.invoiceGeneratedAt || !invoicePath) {
+      invoicePath = await generateInvoice({
+        invoiceNumber,
+        user: updatedUser,
+        userId,
+        plan: selectedPlan.name,
+        amountInr: selectedPlan.priceInr,
+        razorpayOrderId,
+        razorpayPaymentId,
+        paymentDate: tx?.verifiedAt || startDate,
+        startDate,
+        endDate,
+        tweetLimit: selectedPlan.tweetLimit,
+      });
+
+      if (tx?._id) {
+        await Transaction.updateOne(
+          { _id: tx._id, invoiceGeneratedAt: null },
+          {
+            $set: {
+              invoiceNumber,
+              invoicePath,
+              invoiceGeneratedAt: new Date(),
+              subscriptionStartDate: startDate,
+              subscriptionEndDate: endDate,
+              tweetLimit: selectedPlan.tweetLimit,
+            },
+          }
+        );
+      }
+    }
+
+    // Atomically claim email send so duplicate emails are never dispatched
+    if (updatedUser?.email && isMailerConfigured() && tx?._id) {
+      const emailLock = await Transaction.findOneAndUpdate(
+        { _id: tx._id, invoiceEmailSentAt: null },
+        { $set: { invoiceEmailSentAt: new Date() } },
+        { new: true }
+      );
+
+      if (emailLock) {
+        const tweetLimitText =
+          selectedPlan.tweetLimit === -1
+            ? "Unlimited tweets / month"
+            : `${selectedPlan.tweetLimit} tweets / month`;
+
+        await sendInvoiceMail(updatedUser.email, invoicePath, selectedPlan.label, {
+          invoiceNumber,
+          customerName: updatedUser.displayName,
+          customerEmail: updatedUser.email,
+          username: updatedUser.username,
+          amountInr: selectedPlan.priceInr,
+          transactionId: razorpayPaymentId,
+          orderId: razorpayOrderId,
+          paymentDateText: formatIstDateTime(tx?.verifiedAt || startDate),
+          startDateText: formatIstDateTime(startDate),
+          renewalDateText: formatIstDateTime(endDate),
+          tweetLimitText,
+        });
+      }
     }
   } catch (mailErr) {
     console.error("Invoice generation/email warning:", mailErr.message);
   }
 
-  return { subscription, user: updatedUser };
+  return { subscription, user: updatedUser, invoiceNumber, invoicePath };
 }
 
 /**
- * Verifies signature + fetches live Razorpay payment/order status +
- * prevents duplicate processing + activates subscription in MongoDB.
+ * Revalidates IST window, atomically locks transaction, verifies signature,
+ * fetches live Razorpay payment/order status, prevents duplicates, and activates subscription.
  */
 export async function verifyAndCapturePayment({
   user,
@@ -213,6 +328,15 @@ export async function verifyAndCapturePayment({
   razorpayPaymentId,
   razorpaySignature,
 }) {
+  if (!isWithinPaymentWindow(new Date())) {
+    const err = new Error(
+      "Payments are allowed only between 10:00 AM and 11:00 AM IST."
+    );
+    err.statusCode = 403;
+    err.code = "PAYMENT_WINDOW_CLOSED";
+    throw err;
+  }
+
   if (!razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
     const err = new Error(
       "razorpay_order_id, razorpay_payment_id, and razorpay_signature are required"
@@ -221,20 +345,20 @@ export async function verifyAndCapturePayment({
     throw err;
   }
 
-  const tx = await Transaction.findOne({ razorpayOrderId });
-  if (!tx) {
+  const existingTx = await Transaction.findOne({ razorpayOrderId });
+  if (!existingTx) {
     const err = new Error("Order transaction not found");
     err.statusCode = 404;
     throw err;
   }
 
-  if (String(tx.userId) !== String(user._id)) {
+  if (String(existingTx.userId) !== String(user._id)) {
     const err = new Error("Order does not belong to the authenticated user");
     err.statusCode = 403;
     throw err;
   }
 
-  if (tx.status === "CAPTURED" || tx.status === "SUCCESS") {
+  if (existingTx.status === "CAPTURED" || existingTx.status === "SUCCESS") {
     const err = new Error("Payment has already been verified and processed");
     err.statusCode = 409;
     throw err;
@@ -246,6 +370,22 @@ export async function verifyAndCapturePayment({
   });
   if (duplicatePayment) {
     const err = new Error("Duplicate payment ID detected");
+    err.statusCode = 409;
+    throw err;
+  }
+
+  // Atomic lock prevents concurrent requests from processing the same order twice
+  const tx = await Transaction.findOneAndUpdate(
+    {
+      _id: existingTx._id,
+      status: { $in: ["CREATED", "FAILED", "CANCELLED"] },
+    },
+    { $set: { status: "PROCESSING" } },
+    { new: true }
+  );
+
+  if (!tx) {
+    const err = new Error("Payment is already being processed or has completed");
     err.statusCode = 409;
     throw err;
   }
@@ -270,7 +410,16 @@ export async function verifyAndCapturePayment({
 
   // 2. Verify live payment & order status directly with Razorpay SDK
   const razorpay = getRazorpayClient();
-  let payment = await razorpay.payments.fetch(razorpayPaymentId);
+  let payment;
+  try {
+    payment = await razorpay.payments.fetch(razorpayPaymentId);
+  } catch (fetchErr) {
+    tx.status = "FAILED";
+    tx.razorpayPaymentId = razorpayPaymentId;
+    tx.failureReason = fetchErr?.message || "Failed to fetch payment from Razorpay";
+    await tx.save();
+    throw fetchErr;
+  }
 
   if (!payment || payment.order_id !== razorpayOrderId) {
     tx.status = "FAILED";
@@ -314,24 +463,40 @@ export async function verifyAndCapturePayment({
   }
 
   // 3. Persist captured transaction and activate subscription
+  const selectedPlan =
+    (await resolvePlanFromDb(tx.plan)) || resolvePlan(tx.plan);
+  const startDate = new Date();
+  const endDate = new Date(
+    startDate.getTime() +
+      (selectedPlan?.durationDays || 30) * 24 * 60 * 60 * 1000
+  );
+  const invoiceNumber = buildInvoiceNumber(razorpayOrderId);
+
   tx.status = "CAPTURED";
   tx.razorpayPaymentId = razorpayPaymentId;
   tx.razorpaySignature = razorpaySignature;
   tx.transactionId = razorpayPaymentId;
   tx.failureReason = null;
-  tx.verifiedAt = new Date();
+  tx.verifiedAt = startDate;
+  tx.invoiceNumber = invoiceNumber;
+  tx.subscriptionStartDate = startDate;
+  tx.subscriptionEndDate = endDate;
+  tx.tweetLimit = selectedPlan?.tweetLimit ?? tx.tweetLimit;
   await tx.save();
 
   const { subscription, user: updatedUser } = await activateUserSubscription({
+    tx,
     userId: tx.userId,
     plan: tx.plan,
     razorpayOrderId,
     razorpayPaymentId,
   });
 
+  const refreshedTx = await Transaction.findById(tx._id);
+
   return {
     verified: true,
-    transaction: tx,
+    transaction: refreshedTx || tx,
     subscription,
     user: updatedUser,
   };
@@ -344,7 +509,7 @@ export async function recordFailedPayment({
   user,
   razorpayOrderId,
   razorpayPaymentId = null,
-  reason = "Payment failed or cancelled",
+  reason = "Payment failed",
 }) {
   if (!razorpayOrderId) {
     const err = new Error("razorpay_order_id is required");
@@ -378,6 +543,46 @@ export async function recordFailedPayment({
 }
 
 /**
+ * Records a user-cancelled Razorpay checkout attempt safely.
+ */
+export async function recordCancelledPayment({
+  user,
+  razorpayOrderId,
+  reason = "Payment cancelled by user",
+}) {
+  if (!razorpayOrderId) {
+    const err = new Error("razorpay_order_id is required");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const tx = await Transaction.findOne({ razorpayOrderId });
+  if (!tx) {
+    const err = new Error("Order transaction not found");
+    err.statusCode = 404;
+    throw err;
+  }
+
+  if (String(tx.userId) !== String(user._id)) {
+    const err = new Error("Order does not belong to the authenticated user");
+    err.statusCode = 403;
+    throw err;
+  }
+
+  if (tx.status === "CAPTURED" || tx.status === "SUCCESS") {
+    return { recorded: false, alreadyCaptured: true, transaction: tx };
+  }
+
+  if (tx.status === "CREATED") {
+    tx.status = "CANCELLED";
+    tx.failureReason = String(reason).slice(0, 300);
+    await tx.save();
+  }
+
+  return { recorded: true, transaction: tx };
+}
+
+/**
  * Processes verified Razorpay webhook events idempotently:
  * payment.captured, order.paid, payment.failed
  */
@@ -399,22 +604,44 @@ export async function processRazorpayWebhookEvent(eventPayload) {
   }
 
   if (event === "payment.captured" || event === "order.paid") {
-    if (tx.status === "CAPTURED" || tx.status === "SUCCESS") {
+    const locked = await Transaction.findOneAndUpdate(
+      {
+        _id: tx._id,
+        status: { $in: ["CREATED", "FAILED", "CANCELLED"] },
+      },
+      { $set: { status: "PROCESSING" } },
+      { new: true }
+    );
+
+    if (!locked) {
       return { handled: true, duplicate: true, event };
     }
 
-    tx.status = "CAPTURED";
+    const selectedPlan =
+      (await resolvePlanFromDb(locked.plan)) || resolvePlan(locked.plan);
+    const startDate = new Date();
+    const endDate = new Date(
+      startDate.getTime() +
+        (selectedPlan?.durationDays || 30) * 24 * 60 * 60 * 1000
+    );
+
+    locked.status = "CAPTURED";
     if (paymentId) {
-      tx.razorpayPaymentId = paymentId;
-      tx.transactionId = paymentId;
+      locked.razorpayPaymentId = paymentId;
+      locked.transactionId = paymentId;
     }
-    tx.failureReason = null;
-    tx.verifiedAt = new Date();
-    await tx.save();
+    locked.failureReason = null;
+    locked.verifiedAt = startDate;
+    locked.invoiceNumber = locked.invoiceNumber || buildInvoiceNumber(orderId);
+    locked.subscriptionStartDate = startDate;
+    locked.subscriptionEndDate = endDate;
+    locked.tweetLimit = selectedPlan?.tweetLimit ?? locked.tweetLimit;
+    await locked.save();
 
     await activateUserSubscription({
-      userId: tx.userId,
-      plan: tx.plan,
+      tx: locked,
+      userId: locked.userId,
+      plan: locked.plan,
       razorpayOrderId: orderId,
       razorpayPaymentId: paymentId || orderId,
     });

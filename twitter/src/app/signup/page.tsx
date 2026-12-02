@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -27,6 +28,7 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 
 export default function SignupPage() {
+  const { t } = useTranslation();
   const router = useRouter();
   const { user, signup, googlesignin, isLoading } = useAuth();
 
@@ -99,7 +101,7 @@ export default function SignupPage() {
     const errs: Record<string, string> = {};
 
     if (formData.displayName.trim().length < 2) {
-      errs.displayName = "Full name must be at least 2 characters";
+      errs.displayName = t("auth.fullNameMin");
     }
     const uCheck = validateUsernameFormat(formData.username);
     if (!uCheck.valid) {
@@ -108,20 +110,20 @@ export default function SignupPage() {
       errs.username = usernameStatus.message || "Username is already taken";
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) {
-      errs.email = "Enter a valid email address";
+      errs.email = t("auth.invalidEmail");
     }
     const pCheck = validatePhoneInput(formData.phone);
     if (!pCheck.valid) {
       errs.phone = pCheck.error || "Invalid phone number";
     }
     if (formData.password.length < 6) {
-      errs.password = "Password must be at least 6 characters";
+      errs.password = t("auth.passwordMin");
     }
     if (formData.confirmPassword !== formData.password) {
-      errs.confirmPassword = "Passwords do not match";
+      errs.confirmPassword = t("auth.passwordsMismatch");
     }
     if (interests.length < 2) {
-      errs.interests = "Please select at least 2 interests";
+      errs.interests = t("auth.selectTwoInterests");
     }
 
     setErrors(errs);
@@ -351,7 +353,7 @@ export default function SignupPage() {
                 disabled={submitting || isLoading || interests.length < 2 || usernameStatus.available === false}
                 className="w-full h-12 mavix-gradient-bg text-white font-semibold rounded-full border-0 text-base shadow-[0_6px_22px_rgba(0,184,255,0.28)]"
               >
-                {submitting ? "Creating account..." : "Create Account"}
+                {submitting ? t("common.loading") : t("landing.createAccount")}
               </Button>
             </form>
           </CardContent>

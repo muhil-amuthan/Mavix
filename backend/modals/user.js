@@ -114,7 +114,23 @@ const UserSchema = new mongoose.Schema(
       default: true,
     },
 
-    audioOtpVerifiedUntil: {
+    preferredLanguage: {
+      type: String,
+      enum: ["en", "es", "hi", "pt", "zh", "fr"],
+      default: "en",
+    },
+
+    emailVerified: {
+      type: Boolean,
+      default: false,
+    },
+
+    hasLocalPassword: {
+      type: Boolean,
+      default: false,
+    },
+
+    passwordChangedAt: {
       type: Date,
       default: null,
     },
@@ -123,6 +139,11 @@ const UserSchema = new mongoose.Schema(
 
     lastPasswordResetRequest: {
       type: Date,
+      default: null,
+    },
+
+    lastPasswordResetDateKey: {
+      type: String,
       default: null,
     },
 
@@ -136,6 +157,11 @@ const UserSchema = new mongoose.Schema(
     tweetsThisMonth: {
       type: Number,
       default: 0,
+    },
+
+    tweetQuotaResetAt: {
+      type: Date,
+      default: null,
     },
 
     subscriptionExpiry: {
@@ -163,5 +189,8 @@ const UserSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+
+UserSchema.index({ phone: 1 }, { sparse: true });
+UserSchema.index({ subscription: 1 });
 
 export default mongoose.models.User || mongoose.model("User", UserSchema);

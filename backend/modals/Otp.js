@@ -7,9 +7,20 @@ const OtpSchema = new mongoose.Schema(
       ref: "User",
       default: null,
     },
-    email: {
+    channel: {
+      type: String,
+      enum: ["email", "sms"],
+      default: "email",
+    },
+    target: {
       type: String,
       required: true,
+      trim: true,
+      index: true,
+    },
+    email: {
+      type: String,
+      default: null,
       lowercase: true,
       trim: true,
       index: true,
@@ -18,6 +29,10 @@ const OtpSchema = new mongoose.Schema(
       type: String,
       default: "general",
       trim: true,
+    },
+    metadata: {
+      type: mongoose.Schema.Types.Mixed,
+      default: {},
     },
     otpHash: {
       type: String,
@@ -56,6 +71,7 @@ const OtpSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+OtpSchema.index({ target: 1, purpose: 1, channel: 1 });
 OtpSchema.index({ email: 1, purpose: 1 });
 
 export default mongoose.models.Otp || mongoose.model("Otp", OtpSchema);

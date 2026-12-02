@@ -1,21 +1,22 @@
-// Subscription order creation is available only from 10:00 through 10:59 IST.
-const paymentTimeCheck = (_req, res, next) => {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Kolkata",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(new Date());
-  const hour = Number(parts.find((part) => part.type === "hour")?.value);
-  const minute = Number(parts.find((part) => part.type === "minute")?.value);
-  const minutesSinceMidnight = hour * 60 + minute;
+import { getWindowMetadata, isWithinPaymentWindow } from "../utils/istTime.js";
 
-  if (minutesSinceMidnight < 600 || minutesSinceMidnight >= 660) {
+/**
+ * Enforces that Razorpay payment initiation & verification occur ONLY
+ * between 10:00 AM and 11:00 AM IST (Asia/Kolkata), using the server's clock.
+ */
+const paymentTimeCheck = (req, res, next) => {
+  const now = new Date();
+  if (!isWithinPaymentWindow(now)) {
+    const meta = getWindowMetadata("payment", now);
     return res.status(403).json({
+      error: "Payments are allowed only between 10:00 AM and 11:00 AM IST.",
       msg: "Payments are allowed only between 10:00 AM and 11:00 AM IST.",
+      code: "PAYMENT_WINDOW_CLOSED",
+      ...meta,
     });
   }
-  return next();
+
+  next();
 };
 
 export default paymentTimeCheck;

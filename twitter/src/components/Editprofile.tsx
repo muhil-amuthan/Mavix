@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useAuth } from "@/context/AuthContext";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Button } from "./ui/button";
@@ -33,6 +34,7 @@ interface FormData {
 }
 
 const EditProfile = ({ isOpen, onClose }: EditProfileProps) => {
+  const { t } = useTranslation();
   const { user, updateProfile, setUser } = useAuth();
   const [formData, setFormData] = useState<FormData>({
     displayName: "",
@@ -245,7 +247,7 @@ const EditProfile = ({ isOpen, onClose }: EditProfileProps) => {
                 <X className="h-5 w-5" />
               </Button>
               <CardTitle className="text-xl font-extrabold">
-                Edit Profile
+                {t("profile.editProfile")}
               </CardTitle>
             </div>
 
@@ -257,7 +259,7 @@ const EditProfile = ({ isOpen, onClose }: EditProfileProps) => {
                 isLoading || uploadingAvatar || usernameStatus.available === false
               }
             >
-              {isLoading ? "Saving..." : "Save"}
+              {isLoading ? t("feed.saving") : t("common.save")}
             </Button>
           </div>
         </CardHeader>

@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
 import { Card, CardContent } from "./ui/card";
 import LoadingSpinner from "./loading-spinner";
@@ -8,41 +9,18 @@ import TweetCard, { Tweet } from "./TweetCard";
 import TweetComposer from "./TweetComposer";
 import axiosInstance from "@/lib/axios";
 import { useAuth } from "@/context/AuthContext";
+import { notifyKeywordTweet } from "@/lib/browserNotifications";
 
 interface FeedProps {
   onUserClick?: (identifier: string) => void;
 }
 
 const Feed = ({ onUserClick }: FeedProps) => {
+  const { t } = useTranslation();
   const [tweets, setTweets] = useState<Tweet[]>([]);
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<"foryou" | "interests" | "following">("foryou");
   const { user } = useAuth();
-
-  const notifiedTweetIds = useRef<Set<string>>(new Set());
-
-  const KEYWORDS = ["cricket", "science"];
-
-  const containsKeyword = (text: string) =>
-    KEYWORDS.some((k) => text.toLowerCase().includes(k));
-
-  const showNotification = (tweetContent: string) => {
-    if (typeof window === "undefined") return;
-    if (!("Notification" in window)) return;
-    if (Notification.permission !== "granted") return;
-
-    new Notification("Important Tweet", {
-      body: tweetContent,
-    });
-  };
-
-  useEffect(() => {
-    if (typeof window !== "undefined" && "Notification" in window) {
-      if (Notification.permission === "default") {
-        Notification.requestPermission();
-      }
-    }
-  }, []);
 
   const fetchTweets = async (
     tab: "foryou" | "interests" | "following" = activeTab
@@ -56,21 +34,7 @@ const Feed = ({ onUserClick }: FeedProps) => {
           ? "/post?feed=interests"
           : "/post";
       const res = await axiosInstance.get<Tweet[]>(url);
-      const data = res.data || [];
-
-      setTweets(data);
-
-      if (!user?.notificationsEnabled) return;
-
-      data.forEach((tweet) => {
-        if (
-          containsKeyword(tweet.content) &&
-          !notifiedTweetIds.current.has(tweet._id)
-        ) {
-          showNotification(tweet.content);
-          notifiedTweetIds.current.add(tweet._id);
-        }
-      });
+      setTweets(res.data || []);
     } catch (err) {
       console.error("Error fetching tweets:", err);
     } finally {
@@ -84,12 +48,30 @@ const Feed = ({ onUserClick }: FeedProps) => {
     }
   }, [user?._id, activeTab, user?.following?.length]);
 
+  // Listen for real-time incoming tweets via Socket.IO
+  useEffect(() => {
+    const onNewSocketTweet = (e: Event) => {
+      const custom = e as CustomEvent<Tweet>;
+      const incoming = custom.detail;
+      if (!incoming?._id) return;
+      if (activeTab === "foryou") {
+        setTweets((prev) =>
+          prev.some((item) => item._id === incoming._id)
+            ? prev
+            : [incoming, ...prev]
+        );
+      }
+    };
+    window.addEventListener("mavix:tweet-new", onNewSocketTweet);
+    return () => window.removeEventListener("mavix:tweet-new", onNewSocketTweet);
+  }, [activeTab]);
+
   const handleNewTweet = (newTweet: Partial<Tweet>) => {
-    if (!user) return;
+    if (!user || !newTweet._id) return;
 
     const completedTweet: Tweet = {
-      _id: newTweet._id!,
-      content: newTweet.content!,
+      _id: newTweet._id,
+      content: newTweet.content || "",
       author: newTweet.author || {
         _id: user._id,
         username: user.username,
@@ -101,6 +83,8 @@ const Feed = ({ onUserClick }: FeedProps) => {
       comments: newTweet.comments ?? 0,
       image: newTweet.image,
       audioUrl: newTweet.audioUrl,
+      audioDuration: newTweet.audioDuration,
+      audioUploadedAt: newTweet.audioUploadedAt,
       isAudioTweet: newTweet.isAudioTweet,
       likedBy: newTweet.likedBy || [],
       retweetedBy: newTweet.retweetedBy || [],
@@ -109,27 +93,28 @@ const Feed = ({ onUserClick }: FeedProps) => {
     };
 
     if (activeTab === "foryou") {
-      setTweets((prev) => [completedTweet, ...prev]);
+      setTweets((prev) =>
+        prev.some((item) => item._id === completedTweet._id)
+          ? prev
+          : [completedTweet, ...prev]
+      );
     }
 
-    if (
-      user.notificationsEnabled &&
-      containsKeyword(completedTweet.content) &&
-      !notifiedTweetIds.current.has(completedTweet._id)
-    ) {
-      showNotification(completedTweet.content);
-      notifiedTweetIds.current.add(completedTweet._id);
-    }
+    notifyKeywordTweet(
+      completedTweet,
+      Boolean(user.notificationsEnabled),
+      t("notifications.importantTweet")
+    );
   };
 
   const handleTweetUpdated = (updated: Tweet) => {
     setTweets((prev) =>
-      prev.map((t) => (t._id === updated._id ? updated : t))
+      prev.map((tItem) => (tItem._id === updated._id ? updated : tItem))
     );
   };
 
   const handleTweetDeleted = (tweetId: string) => {
-    setTweets((prev) => prev.filter((t) => t._id !== tweetId));
+    setTweets((prev) => prev.filter((tItem) => tItem._id !== tweetId));
   };
 
   return (
@@ -137,10 +122,10 @@ const Feed = ({ onUserClick }: FeedProps) => {
       <div className="sticky top-0 bg-background/85 backdrop-blur-md border-b border-border z-10">
         <div className="px-4 py-3 flex items-center justify-between">
           <h1 className="text-xl font-extrabold tracking-tight text-foreground">
-            Home
+            {t("feed.home")}
           </h1>
           <span className="text-xs font-medium text-muted-foreground hidden sm:inline">
-            Connect. Share. Explore.
+            {t("brand.tagline")}
           </span>
         </div>
 
@@ -161,19 +146,19 @@ const Feed = ({ onUserClick }: FeedProps) => {
               value="foryou"
               className="rounded-none h-full data-[state=active]:bg-transparent data-[state=active]:text-[#00B8FF] data-[state=active]:border-b-2 data-[state=active]:border-[#00B8FF] data-[state=active]:shadow-none font-semibold"
             >
-              For you
+              {t("feed.forYou")}
             </TabsTrigger>
             <TabsTrigger
               value="interests"
               className="rounded-none h-full data-[state=active]:bg-transparent data-[state=active]:text-[#00B8FF] data-[state=active]:border-b-2 data-[state=active]:border-[#00B8FF] data-[state=active]:shadow-none font-semibold"
             >
-              Interests
+              {t("feed.interests")}
             </TabsTrigger>
             <TabsTrigger
               value="following"
               className="rounded-none h-full data-[state=active]:bg-transparent data-[state=active]:text-[#00B8FF] data-[state=active]:border-b-2 data-[state=active]:border-[#00B8FF] data-[state=active]:shadow-none font-semibold"
             >
-              Following
+              {t("feed.following")}
             </TabsTrigger>
           </TabsList>
         </Tabs>
@@ -186,15 +171,15 @@ const Feed = ({ onUserClick }: FeedProps) => {
           <Card className="bg-transparent border-none shadow-none">
             <CardContent className="py-12 text-center">
               <LoadingSpinner size="lg" className="mx-auto mb-4" />
-              <p className="text-muted-foreground">Loading posts...</p>
+              <p className="text-muted-foreground">{t("feed.loadingPosts")}</p>
             </CardContent>
           </Card>
         ) : tweets.length === 0 ? (
           <Card className="bg-transparent border-none shadow-none">
             <CardContent className="py-12 text-center text-muted-foreground">
               {activeTab === "following"
-                ? "No posts yet. Follow users to see their posts here."
-                : "No posts yet. Be the first to share on Mavix."}
+                ? t("feed.noPostsFollowing")
+                : t("feed.noPosts")}
             </CardContent>
           </Card>
         ) : (

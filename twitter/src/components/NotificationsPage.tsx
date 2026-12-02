@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { Heart, MessageCircle, Repeat2, UserPlus, Check } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { Button } from "./ui/button";
 import { Card, CardContent } from "./ui/card";
@@ -43,6 +44,7 @@ export default function NotificationsPage({
   onUnreadCountChange,
   onUserClick,
 }: NotificationsPageProps) {
+  const { t } = useTranslation();
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -115,13 +117,13 @@ export default function NotificationsPage({
   const renderLabel = (item: NotificationItem) => {
     switch (item.type) {
       case "follow":
-        return "followed you";
+        return t("notifications.followedYou");
       case "like":
-        return "liked your post";
+        return t("notifications.likedPost");
       case "retweet":
-        return "reposted your post";
+        return t("notifications.repostedPost");
       case "comment":
-        return "replied to your post";
+        return t("notifications.repliedPost");
     }
   };
 
@@ -130,11 +132,11 @@ export default function NotificationsPage({
       <div className="sticky top-0 bg-background/85 backdrop-blur-md border-b border-border z-10 px-4 py-3 flex items-center justify-between">
         <div>
           <h1 className="text-xl font-extrabold text-foreground">
-            Notifications
+            {t("notifications.title")}
           </h1>
           {unreadCount > 0 && (
             <p className="text-xs font-medium text-[#00B8FF]">
-              {unreadCount} unread
+              {unreadCount} {t("notifications.unread")}
             </p>
           )}
         </div>
@@ -147,7 +149,7 @@ export default function NotificationsPage({
             className="border-border text-foreground hover:border-[#00B8FF]/60 hover:text-[#00B8FF] rounded-full"
           >
             <Check className="mr-1 h-4 w-4" />
-            Mark all as read
+            {t("notifications.markAllRead")}
           </Button>
         )}
       </div>
@@ -157,13 +159,13 @@ export default function NotificationsPage({
           <Card className="bg-transparent border-none shadow-none">
             <CardContent className="py-12 text-center">
               <LoadingSpinner size="lg" className="mx-auto mb-4" />
-              <p className="text-muted-foreground">Loading notifications...</p>
+              <p className="text-muted-foreground">{t("notifications.loading")}</p>
             </CardContent>
           </Card>
         ) : notifications.length === 0 ? (
           <Card className="bg-transparent border-none shadow-none">
             <CardContent className="py-12 text-center text-muted-foreground">
-              No notifications yet.
+              {t("notifications.empty")}
             </CardContent>
           </Card>
         ) : (

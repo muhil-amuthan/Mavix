@@ -1,10 +1,16 @@
 import { sendSubscriptionInvoiceEmail } from "../services/emailService.js";
 
-const sendInvoiceMail = async (email, path, plan = "Premium") => {
+const sendInvoiceMail = async (
+  email,
+  attachmentPath,
+  plan = "Premium",
+  invoiceData = {}
+) => {
   return await sendSubscriptionInvoiceEmail({
     to: email,
     plan,
-    attachmentPath: path,
+    attachmentPath,
+    invoiceData,
   });
 };
 

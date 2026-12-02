@@ -1,99 +1,82 @@
-import i18n from "i18next"
-import { initReactI18next } from "react-i18next"
+import i18n from "i18next";
+import { initReactI18next } from "react-i18next";
+
+import en from "@/locales/en.json";
+import es from "@/locales/es.json";
+import hi from "@/locales/hi.json";
+import pt from "@/locales/pt.json";
+import zh from "@/locales/zh.json";
+import fr from "@/locales/fr.json";
+
+export type SupportedLanguageCode = "en" | "es" | "hi" | "pt" | "zh" | "fr";
+
+export interface LanguageOption {
+  code: SupportedLanguageCode;
+  nativeLabel: string;
+  englishLabel: string;
+  otpChannel: "email" | "mobile";
+}
+
+export const SUPPORTED_LANGUAGES: LanguageOption[] = [
+  { code: "en", nativeLabel: "English", englishLabel: "English", otpChannel: "mobile" },
+  { code: "es", nativeLabel: "Español", englishLabel: "Spanish", otpChannel: "mobile" },
+  { code: "hi", nativeLabel: "हिंदी", englishLabel: "Hindi", otpChannel: "mobile" },
+  { code: "pt", nativeLabel: "Português", englishLabel: "Portuguese", otpChannel: "mobile" },
+  { code: "zh", nativeLabel: "中文", englishLabel: "Chinese", otpChannel: "mobile" },
+  { code: "fr", nativeLabel: "Français", englishLabel: "French", otpChannel: "email" },
+];
+
+export const LANGUAGE_STORAGE_KEY = "mavix-language";
+
+export function isSupportedLanguage(code: string): code is SupportedLanguageCode {
+  return SUPPORTED_LANGUAGES.some((l) => l.code === code);
+}
 
 const resources = {
-  en: {
-    translation: {
-      home: "Home",
-      explore: "Explore",
-      notifications: "Notifications",
-      messages: "Messages",
-      bookmarks: "Bookmarks",
-      profile: "Profile",
-      post: "Post",
-      more: "More",
-      settings: "Settings",
-      logout: "Log out"
-    }
-  },
-  fr: {
-    translation: {
-      home: "Accueil",
-      explore: "Explorer",
-      notifications: "Notifications",
-      messages: "Messages",
-      bookmarks: "Signets",
-      profile: "Profil",
-      post: "Publier",
-      more: "Plus",
-      settings: "Paramètres",
-      logout: "Déconnexion"
-    }
-  },
-  hi: {
-    translation: {
-      home: "होम",
-      explore: "एक्सप्लोर",
-      notifications: "सूचनाएँ",
-      messages: "संदेश",
-      bookmarks: "बुकमार्क",
-      profile: "प्रोफ़ाइल",
-      post: "पोस्ट",
-      more: "अधिक",
-      settings: "सेटिंग्स",
-      logout: "लॉग आउट"
-    }
-  },
-  es: {
-    translation: {
-      home: "Inicio",
-      explore: "Explorar",
-      notifications: "Notificaciones",
-      messages: "Mensajes",
-      bookmarks: "Guardados",
-      profile: "Perfil",
-      post: "Publicar",
-      more: "Más",
-      settings: "Configuración",
-      logout: "Cerrar sesión"
-    }
-  },
-  pt: {
-    translation: {
-      home: "Início",
-      explore: "Explorar",
-      notifications: "Notificações",
-      messages: "Mensagens",
-      bookmarks: "Itens salvos",
-      profile: "Perfil",
-      post: "Postar",
-      more: "Mais",
-      settings: "Configurações",
-      logout: "Sair"
-    }
-  },
-  zh: {
-    translation: {
-      home: "主页",
-      explore: "探索",
-      notifications: "通知",
-      messages: "私信",
-      bookmarks: "书签",
-      profile: "个人资料",
-      post: "发布",
-      more: "更多",
-      settings: "设置",
-      logout: "退出登录"
+  en: { translation: en },
+  es: { translation: es },
+  hi: { translation: hi },
+  pt: { translation: pt },
+  zh: { translation: zh },
+  fr: { translation: fr },
+};
+
+const initialLng =
+  typeof window !== "undefined"
+    ? (() => {
+        try {
+          const saved = localStorage.getItem(LANGUAGE_STORAGE_KEY) || "en";
+          return isSupportedLanguage(saved) ? saved : "en";
+        } catch {
+          return "en";
+        }
+      })()
+    : "en";
+
+if (!i18n.isInitialized) {
+  i18n.use(initReactI18next).init({
+    resources,
+    lng: initialLng,
+    fallbackLng: "en",
+    interpolation: {
+      escapeValue: false,
+    },
+  });
+}
+
+export function applyVerifiedLanguage(lang: string) {
+  const code = isSupportedLanguage(lang) ? lang : "en";
+  if (i18n.language !== code) {
+    i18n.changeLanguage(code);
+  }
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.setItem(LANGUAGE_STORAGE_KEY, code);
+      document.documentElement.lang = code;
+    } catch {
+      // Ignore storage failures
     }
   }
 }
 
-i18n.use(initReactI18next).init({
-  resources,
-  lng: "en",
-  interpolation: {
-    escapeValue: false
-  }
-})
-
-export default i18n
+export default i18n;

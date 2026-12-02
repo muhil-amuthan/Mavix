@@ -2,9 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import { X, Eye, EyeOff, CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
-import { sendPasswordResetEmail } from "firebase/auth";
 import { useRouter } from "next/navigation";
-import { auth } from "@/context/firebase";
+import { useTranslation } from "react-i18next";
 import { useAuth } from "@/context/AuthContext";
 import axios from "@/lib/axios";
 import {
@@ -35,6 +34,7 @@ export default function AuthModal({
   onClose,
   initialMode = "login",
 }: AuthModalProps) {
+  const { t } = useTranslation();
   const router = useRouter();
   const { login, signup, googlesignin, isLoading } = useAuth();
 
@@ -128,20 +128,20 @@ export default function AuthModal({
 
     const email = formData.email.trim();
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      newErrors.email = "Enter a valid email address";
+      newErrors.email = t("auth.invalidEmail");
     }
 
     if (mode !== "forgot") {
       if (!formData.password) {
-        newErrors.password = "Password is required";
+        newErrors.password = t("auth.passwordRequired");
       } else if (mode === "signup" && formData.password.length < 6) {
-        newErrors.password = "Password must be at least 6 characters";
+        newErrors.password = t("auth.passwordMin");
       }
     }
 
     if (mode === "signup") {
       if (formData.displayName.trim().length < 2) {
-        newErrors.displayName = "Full name must be at least 2 characters";
+        newErrors.displayName = t("auth.fullNameMin");
       }
 
       const uCheck = validateUsernameFormat(formData.username);
@@ -157,11 +157,11 @@ export default function AuthModal({
       }
 
       if (formData.confirmPassword !== formData.password) {
-        newErrors.confirmPassword = "Passwords do not match";
+        newErrors.confirmPassword = t("auth.passwordsMismatch");
       }
 
       if (interests.length < 2) {
-        newErrors.interests = "Please select at least 2 interests to continue";
+        newErrors.interests = t("auth.selectTwoInterests");
       }
     }
 
@@ -200,15 +200,8 @@ export default function AuthModal({
       }
 
       if (mode === "forgot") {
-        const resetEmail = formData.email.trim();
-        await sendPasswordResetEmail(auth, resetEmail);
-        await axios.post("/api/auth/forgot-password", {
-          email: resetEmail,
-          clientResetSent: true,
-        });
-        setInfoMsg(
-          "Password reset instructions and a security alert were sent to your email."
-        );
+        onClose();
+        router.push("/forgot-password");
       }
     } catch (err: any) {
       setErrors({
@@ -267,12 +260,12 @@ export default function AuthModal({
               className="mb-3"
             />
             <CardTitle className="text-2xl font-extrabold tracking-tight">
-              {mode === "login" && "Sign in to Mavix"}
-              {mode === "signup" && "Create your Mavix account"}
-              {mode === "forgot" && "Reset your password"}
+              {mode === "login" && t("auth.signInTitle")}
+              {mode === "signup" && t("auth.signUpTitle")}
+              {mode === "forgot" && t("forgotPassword.title")}
             </CardTitle>
             <p className="text-xs text-muted-foreground mt-1">
-              Connect. Share. Explore.
+              {t("brand.tagline")}
             </p>
           </div>
         </CardHeader>
@@ -549,13 +542,12 @@ export default function AuthModal({
                 <button
                   type="button"
                   onClick={() => {
-                    setErrors({});
-                    setInfoMsg("");
-                    setMode("forgot");
+                    onClose();
+                    router.push("/forgot-password");
                   }}
                   className="text-sm text-[#00B8FF] hover:text-[#7047FF] hover:underline font-medium cursor-pointer"
                 >
-                  Forgot password?
+                  {t("landing.forgotPassword")}
                 </button>
               </div>
             )}
@@ -568,11 +560,11 @@ export default function AuthModal({
               {isLoading || submitting ? (
                 <LoadingSpinner size="sm" />
               ) : mode === "signup" ? (
-                "Create Mavix Account"
+                t("auth.createMavixAccount")
               ) : mode === "forgot" ? (
-                "Send Reset Link"
+                t("forgotPassword.title")
               ) : (
-                "Sign In"
+                t("auth.signIn")
               )}
             </Button>
           </form>

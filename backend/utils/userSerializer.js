@@ -62,6 +62,8 @@ export function formatSafeUser(userDoc) {
     subscription: effectivePlan,
     hasGoldBadge: hasGoldMembership,
     effectiveBadge,
+    preferredLanguage: obj.preferredLanguage || "en",
+    emailVerified: Boolean(obj.emailVerified),
     profileCompleted: isProfileComplete(obj),
     followersCount: Array.isArray(obj.followers) ? obj.followers.length : obj.followersCount ?? 0,
     followingCount: Array.isArray(obj.following) ? obj.following.length : obj.followingCount ?? 0,

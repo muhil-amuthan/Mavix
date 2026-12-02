@@ -35,7 +35,11 @@ import UserBadge from "../UserBadge";
 
 import { useAuth } from "@/context/AuthContext";
 import { useTranslation } from "react-i18next";
-import i18n from "@/lib/i18n";
+import {
+  SUPPORTED_LANGUAGES,
+  SupportedLanguageCode,
+  applyVerifiedLanguage,
+} from "@/lib/i18n";
 import axios from "@/lib/axios";
 
 interface SidebarProps {
@@ -49,61 +53,104 @@ export default function Sidebar({
   onNavigate,
   unreadNotifications = 0,
 }: SidebarProps) {
-  const { user, logout } = useAuth();
+  const { user, setUser, logout } = useAuth();
   const { t } = useTranslation();
 
-  const userPhone = user?.phone || "";
   const isAdmin = Boolean(user?.isAdmin || user?.role === "admin");
+  const currentLang = (user?.preferredLanguage || "en") as SupportedLanguageCode;
 
   const [showOtp, setShowOtp] = useState(false);
-  const [selectedLanguage, setSelectedLanguage] = useState("");
+  const [selectedLanguage, setSelectedLanguage] = useState<SupportedLanguageCode | "">("");
+  const [otpChannel, setOtpChannel] = useState<"email" | "sms">("sms");
+  const [maskedTarget, setMaskedTarget] = useState("");
   const [otp, setOtp] = useState("");
+  const [otpBusy, setOtpBusy] = useState(false);
+  const [otpError, setOtpError] = useState("");
 
-  /* LANGUAGE OTP FLOW */
-  const changeLanguage = async (lang: string) => {
+  /* VERIFIED LANGUAGE OTP FLOW (French -> Email OTP, All others -> Mobile OTP) */
+  const changeLanguage = async (lang: SupportedLanguageCode) => {
+    if (lang === currentLang) return;
+    setOtpError("");
+
     try {
-      await axios.post("/api/language/send-otp", {
+      setOtpBusy(true);
+      const res = await axios.post<{
+        channel: "email" | "sms";
+        maskedTarget: string;
+      }>("/api/language/send-otp", {
         language: lang,
-        email: user?.email,
-        phone: userPhone,
       });
 
       setSelectedLanguage(lang);
+      setOtpChannel(res.data.channel);
+      setMaskedTarget(res.data.maskedTarget || "");
+      setOtp("");
       setShowOtp(true);
-    } catch (error) {
-      console.error(error);
-      alert("Failed to send OTP");
+    } catch (error: any) {
+      const msg =
+        error?.response?.data?.error ||
+        error?.response?.data?.message ||
+        "Unable to initiate language verification.";
+      alert(msg);
+      if (
+        error?.response?.data?.code === "PHONE_MISSING" ||
+        error?.response?.data?.code === "PHONE_UNVERIFIED"
+      ) {
+        onNavigate?.("settings");
+      }
+    } finally {
+      setOtpBusy(false);
     }
   };
 
   const verifyOtp = async () => {
+    if (!selectedLanguage || !otp.trim() || otpBusy) return;
     try {
-      const res = await axios.post("/api/language/verify-otp", {
-        otp,
-        email: user?.email,
-        phone: userPhone,
+      setOtpBusy(true);
+      setOtpError("");
+      const res = await axios.post<{
+        verified?: boolean;
+        message?: string;
+        language: string;
+        user?: any;
+      }>("/api/language/verify-otp", {
+        language: selectedLanguage,
+        otp: otp.trim(),
       });
 
-      if (res?.data?.message === "OTP verified") {
-        i18n.changeLanguage(selectedLanguage);
+      if (res?.data?.verified || res?.data?.message === "OTP verified") {
+        applyVerifiedLanguage(res.data.language || selectedLanguage);
+        if (res.data.user) {
+          setUser(res.data.user);
+        }
         setShowOtp(false);
         setOtp("");
       }
-    } catch {
-      alert("Invalid OTP");
+    } catch (err: any) {
+      setOtpError(
+        err?.response?.data?.error ||
+          err?.response?.data?.message ||
+          "Invalid or expired OTP"
+      );
+    } finally {
+      setOtpBusy(false);
     }
   };
 
   /* NAVIGATION */
   const navigation = [
-    { name: t("home"), icon: Home, page: "home" },
-    { name: t("explore"), icon: Search, page: "explore" },
-    { name: t("notifications"), icon: Bell, page: "notifications", badge: true },
-    { name: t("messages"), icon: Mail, page: "messages" },
-    { name: t("bookmarks"), icon: Bookmark, page: "bookmarks" },
-    { name: t("profile"), icon: User, page: "profile" },
-    { name: t("settings"), icon: Settings, page: "settings" },
+    { name: t("nav.home"), icon: Home, page: "home" },
+    { name: t("nav.explore"), icon: Search, page: "explore" },
+    { name: t("nav.notifications"), icon: Bell, page: "notifications", badge: true },
+    { name: t("nav.messages"), icon: Mail, page: "messages" },
+    { name: t("nav.bookmarks"), icon: Bookmark, page: "bookmarks" },
+    { name: t("nav.profile"), icon: User, page: "profile" },
+    { name: t("nav.settings"), icon: Settings, page: "settings" },
   ];
+
+  const selectedLangObj = SUPPORTED_LANGUAGES.find(
+    (l) => l.code === selectedLanguage
+  );
 
   return (
     <div className="sticky top-0 flex flex-col h-screen w-full bg-sidebar text-sidebar-foreground">
@@ -173,7 +220,7 @@ export default function Sidebar({
               className="flex items-center justify-center lg:justify-start text-lg py-3.5 px-3 lg:px-4 rounded-full font-medium text-foreground hover:bg-accent hover:text-[#00B8FF] transition-colors"
             >
               <Crown className="h-6 w-6 lg:mr-4 text-amber-400" />
-              <span className="hidden lg:inline">Premium</span>
+              <span className="hidden lg:inline">{t("nav.premium")}</span>
             </Link>
           </li>
 
@@ -183,7 +230,7 @@ export default function Sidebar({
               className="flex items-center justify-center lg:justify-start text-lg py-3.5 px-3 lg:px-4 rounded-full font-medium text-foreground hover:bg-accent hover:text-[#00B8FF] transition-colors"
             >
               <Info className="h-6 w-6 lg:mr-4" />
-              <span className="hidden lg:inline">About Mavix</span>
+              <span className="hidden lg:inline">{t("nav.about")}</span>
             </Link>
           </li>
 
@@ -194,7 +241,7 @@ export default function Sidebar({
                 className="flex items-center justify-center lg:justify-start text-lg py-3.5 px-3 lg:px-4 rounded-full font-semibold text-[#7047FF] hover:bg-[#7047FF]/10 transition-colors"
               >
                 <ShieldAlert className="h-6 w-6 lg:mr-4" />
-                <span className="hidden lg:inline">Admin</span>
+                <span className="hidden lg:inline">{t("nav.admin")}</span>
               </Link>
             </li>
           )}
@@ -207,7 +254,7 @@ export default function Sidebar({
             className="w-full mavix-gradient-bg text-white font-bold py-3 h-12 rounded-full text-base shadow-[0_6px_22px_rgba(0,184,255,0.28)] border-0"
           >
             <Feather className="h-5 w-5 lg:hidden" />
-            <span className="hidden lg:inline">{t("post")}</span>
+            <span className="hidden lg:inline">{t("nav.post")}</span>
           </Button>
         </div>
 
@@ -216,56 +263,29 @@ export default function Sidebar({
           <ThemeToggle compact />
         </div>
 
-        {/* LANGUAGE SWITCHER */}
+        {/* QUICK LANGUAGE SWITCHER */}
         <div className="hidden lg:block mt-6 px-4 text-muted-foreground text-sm">
           <div className="flex items-center mb-2 font-medium text-foreground/80">
             <Globe className="mr-2 h-4 w-4 text-[#00B8FF]" />
-            Language
+            {t("nav.language")}
           </div>
 
           <div className="grid grid-cols-2 gap-1.5 text-xs">
-            <button
-              type="button"
-              onClick={() => changeLanguage("en")}
-              className="text-left cursor-pointer hover:text-[#00B8FF] transition-colors py-0.5"
-            >
-              English
-            </button>
-            <button
-              type="button"
-              onClick={() => changeLanguage("fr")}
-              className="text-left cursor-pointer hover:text-[#00B8FF] transition-colors py-0.5"
-            >
-              Français
-            </button>
-            <button
-              type="button"
-              onClick={() => changeLanguage("hi")}
-              className="text-left cursor-pointer hover:text-[#00B8FF] transition-colors py-0.5"
-            >
-              हिंदी
-            </button>
-            <button
-              type="button"
-              onClick={() => changeLanguage("es")}
-              className="text-left cursor-pointer hover:text-[#00B8FF] transition-colors py-0.5"
-            >
-              Español
-            </button>
-            <button
-              type="button"
-              onClick={() => changeLanguage("pt")}
-              className="text-left cursor-pointer hover:text-[#00B8FF] transition-colors py-0.5"
-            >
-              Português
-            </button>
-            <button
-              type="button"
-              onClick={() => changeLanguage("zh")}
-              className="text-left cursor-pointer hover:text-[#00B8FF] transition-colors py-0.5"
-            >
-              中文
-            </button>
+            {SUPPORTED_LANGUAGES.map((lang) => (
+              <button
+                key={lang.code}
+                type="button"
+                disabled={otpBusy}
+                onClick={() => changeLanguage(lang.code)}
+                className={`text-left cursor-pointer hover:text-[#00B8FF] transition-colors py-0.5 ${
+                  currentLang === lang.code
+                    ? "text-[#00B8FF] font-bold"
+                    : ""
+                }`}
+              >
+                {lang.nativeLabel}
+              </button>
+            ))}
           </div>
         </div>
       </nav>
@@ -306,7 +326,7 @@ export default function Sidebar({
                 onClick={() => onNavigate?.("settings")}
               >
                 <Settings className="mr-2 h-4 w-4 text-[#00B8FF]" />
-                {t("settings")}
+                {t("nav.settings")}
               </DropdownMenuItem>
 
               <DropdownMenuSeparator className="bg-border" />
@@ -316,41 +336,62 @@ export default function Sidebar({
                 onClick={logout}
               >
                 <LogOut className="mr-2 h-4 w-4" />
-                {t("logout")} @{user?.username}
+                {t("nav.logout")} @{user?.username}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
       )}
 
-      {/* OTP MODAL */}
+      {/* LANGUAGE VERIFICATION OTP MODAL */}
       {showOtp && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
-          <div className="bg-card border border-border p-6 rounded-2xl w-80 shadow-2xl">
-            <h2 className="text-foreground font-bold mb-3 text-lg">
-              Enter OTP
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <div className="bg-card border border-border p-6 rounded-2xl w-full max-w-sm shadow-2xl space-y-3">
+            <h2 className="text-foreground font-bold text-lg">
+              {t("language.verifyTitle")}
             </h2>
+            <p className="text-xs text-muted-foreground">
+              {otpChannel === "email"
+                ? t("language.emailOtpPrompt", {
+                    target: maskedTarget,
+                    language: selectedLangObj?.nativeLabel || selectedLanguage,
+                  })
+                : t("language.smsOtpPrompt", {
+                    target: maskedTarget,
+                    language: selectedLangObj?.nativeLabel || selectedLanguage,
+                  })}
+            </p>
+
+            {otpError && (
+              <p className="text-xs text-destructive font-medium">{otpError}</p>
+            )}
 
             <input
               value={otp}
               onChange={(e) => setOtp(e.target.value)}
-              className="w-full p-2.5 bg-background border border-input rounded-xl text-foreground mb-3 focus:outline-none focus:border-[#00B8FF]"
-              placeholder="OTP"
+              className="w-full p-2.5 bg-background border border-input rounded-xl text-foreground text-center font-mono tracking-widest focus:outline-none focus:border-[#00B8FF]"
+              placeholder={t("language.otpPlaceholder")}
+              maxLength={8}
             />
 
-            <div className="flex gap-2">
+            <div className="flex gap-2 pt-1">
               <Button
                 variant="outline"
                 className="flex-1 rounded-full"
-                onClick={() => setShowOtp(false)}
+                onClick={() => {
+                  setShowOtp(false);
+                  setOtp("");
+                  setOtpError("");
+                }}
               >
-                Cancel
+                {t("common.cancel")}
               </Button>
               <Button
+                disabled={otpBusy || !otp.trim()}
                 className="flex-1 mavix-gradient-bg text-white rounded-full border-0"
                 onClick={verifyOtp}
               >
-                Verify
+                {otpBusy ? t("common.loading") : t("language.verifyAndSwitch")}
               </Button>
             </div>
           </div>

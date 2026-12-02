@@ -1,4 +1,3 @@
-
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
@@ -8,25 +7,32 @@ import { Input } from "./ui/input";
 import axios from "@/lib/axios";
 import { useAuth } from "@/context/AuthContext";
 
-export default function AudioTweetComposer() {
+const MAX_AUDIO_SIZE_BYTES = 100 * 1024 * 1024;
+const MAX_AUDIO_DURATION = 300;
+
+export default function AudioTweetComposer({
+  onTweetPosted,
+}: {
+  onTweetPosted?: (tweet: any) => void;
+}) {
   const { user } = useAuth();
 
   const [recording, setRecording] = useState(false);
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
   const [audioURL, setAudioURL] = useState<string | null>(null);
   const [duration, setDuration] = useState(0);
+  const [caption, setCaption] = useState("Audio Tweet");
 
   const [otpSent, setOtpSent] = useState(false);
   const [otpVerified, setOtpVerified] = useState(false);
+  const [audioOtpToken, setAudioOtpToken] = useState<string | null>(null);
   const [otpInput, setOtpInput] = useState("");
+  const [posting, setPosting] = useState(false);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // ======================
-  // CLEANUP (avoid memory leaks)
-  // ======================
   useEffect(() => {
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
@@ -37,9 +43,6 @@ export default function AudioTweetComposer() {
     };
   }, [audioURL]);
 
-  // ======================
-  // START RECORDING
-  // ======================
   const startRecording = async () => {
     try {
       if (!navigator.mediaDevices) {
@@ -62,9 +65,11 @@ export default function AudioTweetComposer() {
 
       mediaRecorder.onstop = () => {
         const blob = new Blob(chunksRef.current, { type: "audio/webm" });
-
+        if (blob.size > MAX_AUDIO_SIZE_BYTES) {
+          alert("Audio exceeds 100 MB limit");
+          return;
+        }
         if (audioURL) URL.revokeObjectURL(audioURL);
-
         const url = URL.createObjectURL(blob);
         setAudioBlob(blob);
         setAudioURL(url);
@@ -75,25 +80,21 @@ export default function AudioTweetComposer() {
 
       timerRef.current = setInterval(() => {
         setDuration((prev) => {
-          if (prev >= 300) {
+          if (prev >= MAX_AUDIO_DURATION) {
             stopRecording();
             alert("Maximum 5 minutes reached");
-            return 300;
+            return MAX_AUDIO_DURATION;
           }
           return prev + 1;
         });
       }, 1000);
-    } catch (err) {
+    } catch {
       alert("Microphone access denied");
     }
   };
 
-  // ======================
-  // STOP RECORDING
-  // ======================
   const stopRecording = () => {
     mediaRecorderRef.current?.stop();
-
     mediaRecorderRef.current?.stream
       ?.getTracks()
       .forEach((track) => track.stop());
@@ -106,84 +107,95 @@ export default function AudioTweetComposer() {
     setRecording(false);
   };
 
-  // ======================
-  // SEND OTP
-  // ======================
   const sendOTP = async () => {
     try {
-      await axios.post("/otp/send", { purpose: "audio-tweet" });
-
+      await axios.post("/otp/send", {
+        purpose: "audio-tweet",
+      });
       setOtpSent(true);
-      alert("OTP sent to your email");
-    } catch {
-      alert("Failed to send OTP");
+      alert("OTP sent to your registered email");
+    } catch (err: any) {
+      alert(err?.response?.data?.message || "Failed to send OTP");
     }
   };
 
-  // ======================
-  // VERIFY OTP
-  // ======================
   const verifyOTP = async () => {
     try {
-      await axios.post("/otp/verify", { otp: otpInput, purpose: "audio-tweet" });
+      const res = await axios.post<{
+        verified: boolean;
+        audioVerificationToken?: string;
+      }>("/otp/verify", {
+        otp: otpInput.trim(),
+        purpose: "audio-tweet",
+      });
 
-      setOtpVerified(true);
-      alert("OTP Verified");
-    } catch {
-      alert("Invalid OTP");
+      if (res.data?.verified && res.data?.audioVerificationToken) {
+        setOtpVerified(true);
+        setAudioOtpToken(res.data.audioVerificationToken);
+      } else {
+        alert("Invalid OTP");
+      }
+    } catch (err: any) {
+      alert(err?.response?.data?.message || "Invalid OTP");
     }
   };
 
-  // ======================
-  // UPLOAD AUDIO
-  // ======================
   const uploadAudio = async () => {
-    if (!audioBlob || !otpVerified) {
+    if (!audioBlob || !otpVerified || !audioOtpToken || posting) {
       alert("Complete OTP verification first");
       return;
     }
 
-    if (duration > 300) {
+    if (duration > MAX_AUDIO_DURATION) {
       alert("Audio exceeds 5 minutes");
       return;
     }
 
     const formData = new FormData();
-    if (audioBlob.size > 100 * 1024 * 1024) {
-      alert("Audio file must be 100 MB or smaller");
-      return;
-    }
     formData.append("audio", audioBlob, "audio-tweet.webm");
-    formData.append("audioDuration", String(duration));
 
     try {
-      const uploadRes = await axios.post<{ url: string; publicId: string }>(
-        "/api/media/upload/audio",
-        formData,
-        { headers: { "Content-Type": "multipart/form-data" } }
-      );
+      setPosting(true);
+      const uploadRes = await axios.post<{
+        url: string;
+        publicId: string;
+        durationSeconds?: number;
+        audioAttachmentToken: string;
+      }>("/api/media/upload/audio", formData, {
+        headers: {
+          "Content-Type": "multipart/form-data",
+          "x-audio-otp-token": audioOtpToken,
+        },
+      });
 
-      await axios.post("/post", {
+      const postRes = await axios.post("/post", {
         author: user?._id,
-        content: "Audio Tweet",
+        content: caption.trim() || "Audio Tweet",
         audioUrl: uploadRes.data?.url,
         audioPublicId: uploadRes.data?.publicId,
-        audioDuration: duration,
+        audioDuration: uploadRes.data?.durationSeconds ?? duration,
+        audioAttachmentToken: uploadRes.data?.audioAttachmentToken,
         isAudioTweet: true,
       });
 
-      alert("Audio Tweet Posted");
+      onTweetPosted?.(postRes.data);
 
       if (audioURL) URL.revokeObjectURL(audioURL);
-
       setAudioBlob(null);
       setAudioURL(null);
       setDuration(0);
       setOtpSent(false);
       setOtpVerified(false);
+      setAudioOtpToken(null);
       setOtpInput("");
     } catch (err: any) {
-      alert(err?.response?.data?.message || "Upload failed");
+      alert(
+        err?.response?.data?.message ||
+          err?.response?.data?.error ||
+          "Upload failed"
+      );
+    } finally {
+      setPosting(false);
     }
   };
 
@@ -191,7 +203,12 @@ export default function AudioTweetComposer() {
     <div className="bg-card p-4 border border-border rounded-2xl text-card-foreground space-y-4">
       <h2 className="text-lg font-bold">Audio Tweet</h2>
 
-      {/* Recording Controls */}
+      <Input
+        value={caption}
+        onChange={(e) => setCaption(e.target.value)}
+        placeholder="Describe your audio tweet..."
+      />
+
       <div className="flex gap-3 items-center">
         {!recording ? (
           <Button onClick={startRecording} className="bg-blue-500">
@@ -206,10 +223,8 @@ export default function AudioTweetComposer() {
         <span>{duration}s / 300s</span>
       </div>
 
-      {/* Audio Preview */}
       {audioURL && <audio controls src={audioURL} className="w-full" />}
 
-      {/* OTP Section */}
       {audioBlob && !otpVerified && (
         <div className="space-y-2">
           {!otpSent ? (
@@ -231,11 +246,14 @@ export default function AudioTweetComposer() {
         </div>
       )}
 
-      {/* Upload */}
       {otpVerified && (
-        <Button onClick={uploadAudio} className="w-full bg-blue-600">
+        <Button
+          onClick={uploadAudio}
+          disabled={posting}
+          className="w-full bg-blue-600"
+        >
           <Upload className="mr-2" />
-          Post Audio Tweet
+          {posting ? "Posting..." : "Post Audio Tweet"}
         </Button>
       )}
     </div>

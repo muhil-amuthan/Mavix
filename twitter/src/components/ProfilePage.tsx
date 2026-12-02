@@ -12,8 +12,10 @@ import {
   CheckCircle2,
   X,
   CreditCard,
+  Download,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { useTranslation } from "react-i18next";
 import { useAuth } from "@/context/AuthContext";
 import { Button } from "./ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
@@ -22,6 +24,9 @@ import TweetCard, { Tweet } from "./TweetCard";
 import { Card, CardContent } from "./ui/card";
 import EditProfile from "./Editprofile";
 import UserBadge from "./UserBadge";
+import NotificationSettingsCard from "./NotificationSettingsCard";
+import LoginHistorySection from "./LoginHistorySection";
+import LanguageSwitcherCard from "./LanguageSwitcherCard";
 import axiosInstance from "@/lib/axios";
 
 interface ProfileUser {
@@ -79,6 +84,7 @@ interface TransactionItem {
   status: string;
   razorpayOrderId?: string;
   razorpayPaymentId?: string;
+  invoiceNumber?: string;
   createdAt: string;
 }
 
@@ -93,8 +99,9 @@ export default function ProfilePage({
   onBack,
   onUserClick,
 }: ProfilePageProps) {
+  const { t } = useTranslation();
   const router = useRouter();
-  const { user, setUser, refreshUser } = useAuth();
+  const { user, refreshUser } = useAuth();
   const [activeTab, setActiveTab] = useState("posts");
   const [showEditModal, setShowEditModal] = useState(false);
   const [tweets, setTweets] = useState<Tweet[]>([]);
@@ -102,7 +109,7 @@ export default function ProfilePage({
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadingReplies, setLoadingReplies] = useState(false);
-  const [updatingNotif, setUpdatingNotif] = useState(false);
+  const [downloadingTxId, setDownloadingTxId] = useState<string | null>(null);
   const [profileUser, setProfileUser] = useState<ProfileUser | null>(null);
   const [togglingFollow, setTogglingFollow] = useState(false);
 
@@ -208,30 +215,25 @@ export default function ProfilePage({
     }
   };
 
-  const toggleNotifications = async () => {
-    if (typeof window === "undefined" || !("Notification" in window)) {
-      alert("Notifications are not supported in this browser.");
-      return;
-    }
-
+  const handleDownloadInvoice = async (tx: TransactionItem) => {
     try {
-      setUpdatingNotif(true);
-      if (!user.notificationsEnabled) {
-        const permission = await Notification.requestPermission();
-        if (permission !== "granted") {
-          alert("Notification permission denied.");
-          return;
-        }
-      }
-      const updatedValue = !user.notificationsEnabled;
-      const res = await axiosInstance.patch("/api/users/me", {
-        notificationsEnabled: updatedValue,
-      });
-      setUser(res.data);
-    } catch (err) {
-      console.error("Failed to update notification preference:", err);
+      setDownloadingTxId(tx._id);
+      const res = await axiosInstance.get<Blob>(
+        `/api/payment/invoices/${tx._id}/download`,
+        { responseType: "blob" }
+      );
+      const blobUrl = URL.createObjectURL(res.data);
+      const anchor = document.createElement("a");
+      anchor.href = blobUrl;
+      anchor.download = `${tx.invoiceNumber || "mavix-invoice"}.pdf`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(blobUrl);
+    } catch {
+      alert("Unable to download invoice right now.");
     } finally {
-      setUpdatingNotif(false);
+      setDownloadingTxId(null);
     }
   };
 
@@ -357,7 +359,7 @@ export default function ProfilePage({
               className="border-border text-foreground hover:border-[#00B8FF]/60 hover:bg-accent rounded-full px-6"
               onClick={() => setShowEditModal(true)}
             >
-              Edit profile
+              {t("profile.editProfile")}
             </Button>
           ) : (
             <Button
@@ -370,7 +372,7 @@ export default function ProfilePage({
                   : "mavix-gradient-bg text-white border-0 rounded-full px-6"
               }
             >
-              {isFollowingViewed ? "Following" : "Follow"}
+              {isFollowingViewed ? t("profile.following") : t("profile.follow")}
             </Button>
           )}
         </div>
@@ -443,7 +445,7 @@ export default function ProfilePage({
             className="hover:underline cursor-pointer"
           >
             <strong className="text-foreground">{followingCount}</strong>{" "}
-            <span className="text-muted-foreground">Following</span>
+            <span className="text-muted-foreground">{t("profile.following")}</span>
           </button>
           <button
             type="button"
@@ -451,31 +453,13 @@ export default function ProfilePage({
             className="hover:underline cursor-pointer"
           >
             <strong className="text-foreground">{followersCount}</strong>{" "}
-            <span className="text-muted-foreground">Followers</span>
+            <span className="text-muted-foreground">{t("profile.followers")}</span>
           </button>
         </div>
 
         {isOwnProfile && (
-          <div className="flex items-center justify-between bg-card border border-border rounded-2xl p-4 mt-2">
-            <div>
-              <p className="text-foreground font-semibold">
-                Keyword Notifications
-              </p>
-              <p className="text-sm text-muted-foreground">
-                Get notified for tweets about cricket or science
-              </p>
-            </div>
-            <Button
-              onClick={toggleNotifications}
-              disabled={updatingNotif}
-              className={`rounded-full px-5 ${
-                user.notificationsEnabled
-                  ? "mavix-gradient-bg text-white border-0"
-                  : "bg-muted text-muted-foreground hover:bg-accent"
-              }`}
-            >
-              {user.notificationsEnabled ? "ON" : "OFF"}
-            </Button>
+          <div className="pt-2">
+            <NotificationSettingsCard />
           </div>
         )}
       </div>
@@ -491,26 +475,26 @@ export default function ProfilePage({
             value="posts"
             className="rounded-none h-full data-[state=active]:bg-transparent data-[state=active]:text-[#00B8FF] data-[state=active]:border-b-2 data-[state=active]:border-[#00B8FF] data-[state=active]:shadow-none text-xs sm:text-sm font-semibold"
           >
-            Posts
+            {t("profile.posts")}
           </TabsTrigger>
           <TabsTrigger
             value="replies"
             className="rounded-none h-full data-[state=active]:bg-transparent data-[state=active]:text-[#00B8FF] data-[state=active]:border-b-2 data-[state=active]:border-[#00B8FF] data-[state=active]:shadow-none text-xs sm:text-sm font-semibold"
           >
-            Replies
+            {t("profile.replies")}
           </TabsTrigger>
           <TabsTrigger
             value="media"
             className="rounded-none h-full data-[state=active]:bg-transparent data-[state=active]:text-[#00B8FF] data-[state=active]:border-b-2 data-[state=active]:border-[#00B8FF] data-[state=active]:shadow-none text-xs sm:text-sm font-semibold"
           >
-            Media
+            {t("profile.media")}
           </TabsTrigger>
           {isOwnProfile && (
             <TabsTrigger
               value="account"
               className="rounded-none h-full data-[state=active]:bg-transparent data-[state=active]:text-[#00B8FF] data-[state=active]:border-b-2 data-[state=active]:border-[#00B8FF] data-[state=active]:shadow-none text-xs sm:text-sm font-semibold"
             >
-              Account
+              {t("profile.account")}
             </TabsTrigger>
           )}
         </TabsList>
@@ -610,7 +594,7 @@ export default function ProfilePage({
                   <div className="flex items-center gap-2">
                     <Shield className="h-5 w-5 text-[#00B8FF]" />
                     <h2 className="text-lg font-extrabold">
-                      Account &amp; Membership Details
+                      {t("profile.accountMembership")}
                     </h2>
                   </div>
                   <Button
@@ -619,7 +603,7 @@ export default function ProfilePage({
                     className="mavix-gradient-bg text-white rounded-full border-0"
                   >
                     <Crown className="h-3.5 w-3.5 mr-1.5" />
-                    Manage Plan
+                    {t("profile.managePlan")}
                   </Button>
                 </div>
 
@@ -729,44 +713,74 @@ export default function ProfilePage({
               <CardContent className="p-5 space-y-3">
                 <div className="flex items-center gap-2">
                   <CreditCard className="h-4 w-4 text-[#7047FF]" />
-                  <h3 className="font-bold">Payment History (Razorpay Test Mode)</h3>
+                  <h3 className="font-bold">
+                    {t("profile.paymentHistoryTitle")} (Razorpay Test Mode)
+                  </h3>
                 </div>
                 {transactions.length === 0 ? (
                   <p className="text-sm text-muted-foreground">
-                    No membership transactions recorded yet.
+                    {t("subscription.noTransactions")}
                   </p>
                 ) : (
                   <div className="space-y-2">
-                    {transactions.map((tx) => (
-                      <div
-                        key={tx._id}
-                        className="flex items-center justify-between text-sm p-3 rounded-xl bg-muted/30 border border-border"
-                      >
-                        <div>
-                          <p className="font-semibold">
-                            {tx.plan} Plan — ₹{tx.amount}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {new Date(tx.createdAt).toLocaleString()}
-                          </p>
-                        </div>
-                        <span
-                          className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
-                            tx.status === "CAPTURED" || tx.status === "SUCCESS"
-                              ? "bg-emerald-500/10 text-emerald-500"
-                              : tx.status === "FAILED"
-                              ? "bg-destructive/10 text-destructive"
-                              : "bg-muted text-muted-foreground"
-                          }`}
+                    {transactions.map((tx) => {
+                      const isCaptured =
+                        tx.status === "CAPTURED" || tx.status === "SUCCESS";
+                      return (
+                        <div
+                          key={tx._id}
+                          className="flex flex-wrap items-center justify-between gap-2 text-sm p-3 rounded-xl bg-muted/30 border border-border"
                         >
-                          {tx.status}
-                        </span>
-                      </div>
-                    ))}
+                          <div>
+                            <p className="font-semibold">
+                              {tx.plan} Plan — ₹{tx.amount}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              {new Date(tx.createdAt).toLocaleString()}
+                              {tx.invoiceNumber ? ` • ${tx.invoiceNumber}` : ""}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
+                                isCaptured
+                                  ? "bg-emerald-500/10 text-emerald-500"
+                                  : tx.status === "FAILED"
+                                  ? "bg-destructive/10 text-destructive"
+                                  : "bg-muted text-muted-foreground"
+                              }`}
+                            >
+                              {tx.status}
+                            </span>
+                            {isCaptured && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={downloadingTxId === tx._id}
+                                onClick={() => handleDownloadInvoice(tx)}
+                                className="h-7 rounded-full text-xs"
+                              >
+                                <Download className="h-3 w-3 mr-1" />
+                                {t("subscription.downloadInvoice")}
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </CardContent>
             </Card>
+
+            {/* Login History & Active Sessions inside Profile */}
+            <LoginHistorySection />
+
+            {/* Verified Language Switcher inside Profile */}
+            <LanguageSwitcherCard
+              onMissingPhoneAction={() => setShowEditModal(true)}
+            />
           </TabsContent>
         )}
       </Tabs>

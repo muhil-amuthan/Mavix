@@ -1,18 +1,33 @@
+import fs from "fs";
+import mongoose from "mongoose";
 import {
   SUBSCRIPTION_PLANS,
   getAllPlans,
   createRazorpayOrder,
   verifyAndCapturePayment,
   recordFailedPayment,
+  recordCancelledPayment,
   verifyRazorpayWebhookSignature,
   processRazorpayWebhookEvent,
+  buildInvoiceNumber,
 } from "../services/paymentService.js";
+import { getPlanDetails } from "../services/planService.js";
+import { generateInvoice } from "../utils/invoiceGenerator.js";
+import { getWindowMetadata } from "../utils/istTime.js";
+import { isUserAdmin } from "../utils/userSerializer.js";
 import Transaction from "../modals/Transaction.js";
+import User from "../modals/user.js";
+
+/* ---------------- PAYMENT WINDOW STATUS ---------------- */
+export const getPaymentWindowStatusController = (req, res) => {
+  return res.json(getWindowMetadata("payment", new Date()));
+};
 
 /* ---------------- LIST PLANS ---------------- */
 export const getPlansController = async (req, res) => {
+  const includeFree = req.query?.includeFree === "true";
   try {
-    const plans = await getAllPlans();
+    const plans = await getAllPlans({ includeFree });
     return res.json(plans);
   } catch {
     return res.json(Object.values(SUBSCRIPTION_PLANS));
@@ -41,6 +56,7 @@ export const createOrderController = async (req, res) => {
     console.error("Create Razorpay order error:", err.message);
     return res.status(err.statusCode || 500).json({
       error: err.message || "Failed to create Razorpay order",
+      ...(err.code ? { code: err.code } : {}),
     });
   }
 };
@@ -73,6 +89,7 @@ export const verifyPaymentController = async (req, res) => {
     return res.status(err.statusCode || 400).json({
       verified: false,
       error: err.message || "Payment verification failed",
+      ...(err.code ? { code: err.code } : {}),
     });
   }
 };
@@ -96,6 +113,24 @@ export const paymentFailedController = async (req, res) => {
   }
 };
 
+/* ---------------- RECORD PAYMENT CANCELLATION ---------------- */
+export const paymentCancelledController = async (req, res) => {
+  try {
+    const { razorpay_order_id, reason } = req.body || {};
+    const result = await recordCancelledPayment({
+      user: req.currentUser,
+      razorpayOrderId: razorpay_order_id,
+      reason,
+    });
+
+    return res.status(200).json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({
+      error: err.message || "Failed to record payment cancellation",
+    });
+  }
+};
+
 /* ---------------- USER TRANSACTIONS HISTORY ---------------- */
 export const getMyTransactionsController = async (req, res) => {
   try {
@@ -103,11 +138,74 @@ export const getMyTransactionsController = async (req, res) => {
       userId: req.currentUser._id,
     })
       .sort({ createdAt: -1 })
-      .limit(20);
+      .limit(50);
 
     return res.json(transactions);
-  } catch (err) {
+  } catch {
     return res.status(500).json({ error: "Failed to fetch transactions" });
+  }
+};
+
+/* ---------------- DOWNLOAD INVOICE PDF ---------------- */
+export const downloadInvoiceController = async (req, res) => {
+  try {
+    const { transactionId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(transactionId)) {
+      return res.status(400).json({ error: "Invalid transaction ID" });
+    }
+
+    const tx = await Transaction.findById(transactionId);
+    if (!tx) {
+      return res.status(404).json({ error: "Transaction not found" });
+    }
+
+    const isOwner = String(tx.userId) === String(req.currentUser._id);
+    if (!isOwner && !isUserAdmin(req.currentUser)) {
+      return res
+        .status(403)
+        .json({ error: "You are not authorized to access this invoice" });
+    }
+
+    if (tx.status !== "CAPTURED" && tx.status !== "SUCCESS") {
+      return res.status(400).json({
+        error: "Invoice is available only for captured payments",
+      });
+    }
+
+    let invoicePath = tx.invoicePath;
+    if (!invoicePath || !fs.existsSync(invoicePath)) {
+      const owner = await User.findById(tx.userId).select("-password");
+      const planInfo = await getPlanDetails(tx.plan);
+      const invoiceNumber =
+        tx.invoiceNumber || buildInvoiceNumber(tx.razorpayOrderId);
+
+      invoicePath = await generateInvoice({
+        invoiceNumber,
+        user: owner || req.currentUser,
+        userId: tx.userId,
+        plan: tx.plan,
+        amountInr: tx.amount,
+        razorpayOrderId: tx.razorpayOrderId,
+        razorpayPaymentId: tx.razorpayPaymentId || tx.transactionId,
+        paymentDate: tx.verifiedAt || tx.createdAt,
+        startDate: tx.subscriptionStartDate || tx.verifiedAt || tx.createdAt,
+        endDate: tx.subscriptionEndDate || null,
+        tweetLimit: tx.tweetLimit ?? planInfo.tweetLimit,
+      });
+
+      tx.invoiceNumber = invoiceNumber;
+      tx.invoicePath = invoicePath;
+      tx.invoiceGeneratedAt = tx.invoiceGeneratedAt || new Date();
+      await tx.save();
+    }
+
+    const filename = `${tx.invoiceNumber || "mavix-invoice"}.pdf`;
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    return fs.createReadStream(invoicePath).pipe(res);
+  } catch (err) {
+    console.error("Invoice download error:", err.message);
+    return res.status(500).json({ error: "Failed to download invoice" });
   }
 };
 

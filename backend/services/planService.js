@@ -1,5 +1,24 @@
 import SubscriptionPlan from "../modals/SubscriptionPlan.js";
 
+export const FREE_SUBSCRIPTION_PLAN = {
+  key: "FREE",
+  name: "FREE",
+  label: "Free",
+  priceInr: 0,
+  amountPaise: 0,
+  tweetLimit: 1,
+  durationDays: 30,
+  description: "Default starter plan with 1 tweet per month.",
+  features: [
+    "Maximum 1 tweet per month",
+    "Standard feed, search & social interactions",
+    "Upgrade anytime during 10:00 AM – 11:00 AM IST",
+  ],
+  badgeText: "Default Tier",
+  highlighted: false,
+  isActive: true,
+};
+
 export const DEFAULT_SUBSCRIPTION_PLANS = {
   BRONZE: {
     key: "BRONZE",
@@ -12,7 +31,7 @@ export const DEFAULT_SUBSCRIPTION_PLANS = {
     description:
       "Ideal starter membership for regular creators ready to move beyond the Free 1-post/month limit.",
     features: [
-      "Up to 3 posts per month (vs 1 on Free)",
+      "Up to 3 tweets per month (vs 1 on Free)",
       "Image & audio tweet uploads via Cloudinary",
       "PDF payment invoice & email confirmation",
     ],
@@ -31,7 +50,7 @@ export const DEFAULT_SUBSCRIPTION_PLANS = {
     description:
       "Built for active voices sharing more weekly updates, threads, images, and audio conversations.",
     features: [
-      "Up to 5 posts per month (+2 more than Bronze)",
+      "Up to 5 tweets per month (+2 more than Bronze)",
       "Includes all Bronze media & audio capabilities",
       "30-day active creator quota tracked in Account & Membership",
     ],
@@ -50,7 +69,7 @@ export const DEFAULT_SUBSCRIPTION_PLANS = {
     description:
       "Full Mavix experience with unlimited monthly posting and the official Gold membership badge.",
     features: [
-      "Unlimited posts per month (removes monthly limit vs Silver)",
+      "Unlimited tweets per month (removes monthly limit vs Silver)",
       "Gold membership badge displayed on profile, posts, and comments",
       "Includes all Silver media, audio & PDF invoice features",
     ],
@@ -80,10 +99,11 @@ export async function ensureSeededPlans() {
   }
 }
 
-export async function getAllPlans() {
+export async function getAllPlans({ includeFree = false } = {}) {
   await ensureSeededPlans();
   const plans = await SubscriptionPlan.find({}).sort({ priceInr: 1 });
-  return plans.map(formatPlanDoc);
+  const formatted = plans.map(formatPlanDoc);
+  return includeFree ? [FREE_SUBSCRIPTION_PLAN, ...formatted] : formatted;
 }
 
 export async function resolvePlanFromDb(planInput) {
@@ -93,6 +113,15 @@ export async function resolvePlanFromDb(planInput) {
   await ensureSeededPlans();
   const doc = await SubscriptionPlan.findOne({ key, isActive: true });
   return doc ? formatPlanDoc(doc) : null;
+}
+
+export async function getPlanDetails(tierInput) {
+  const tier = String(tierInput || "free").trim().toLowerCase();
+  if (tier === "free") return FREE_SUBSCRIPTION_PLAN;
+  const key = tier.toUpperCase();
+  const doc = await SubscriptionPlan.findOne({ key });
+  if (doc) return formatPlanDoc(doc);
+  return DEFAULT_SUBSCRIPTION_PLANS[key] || FREE_SUBSCRIPTION_PLAN;
 }
 
 export async function getPlanMonthlyLimit(tierInput) {

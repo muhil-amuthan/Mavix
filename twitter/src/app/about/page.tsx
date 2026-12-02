@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
   ShieldCheck,
@@ -40,6 +41,7 @@ function FeatureIcon({ name }: { name?: string }) {
 }
 
 export default function AboutPage() {
+  const { t } = useTranslation();
   const [content, setContent] = useState<SiteContentData>(DEFAULT_SITE_CONTENT);
 
   useEffect(() => {
@@ -65,11 +67,11 @@ export default function AboutPage() {
           <MavixLogo layout="horizontal" size="sm" variant="gradient" />
         </div>
         <div className="flex items-center gap-3">
-          <Link
+            <Link
             href="/subscription"
             className="text-sm font-semibold text-[#00B8FF] hover:underline"
           >
-            Membership Plans
+            {t("landing.plans")}
           </Link>
           <ThemeToggle compact />
         </div>

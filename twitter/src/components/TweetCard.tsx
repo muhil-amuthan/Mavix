@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useState } from "react";
 import Image from "next/image";
+import { useTranslation } from "react-i18next";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { Button } from "./ui/button";
 import { Card, CardContent } from "./ui/card";
@@ -22,16 +23,20 @@ import {
   Pencil,
   Trash2,
   Flag,
+  Mic,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import UserBadge from "./UserBadge";
 import axios from "@/lib/axios";
 import { MAX_TWEET_LENGTH } from "@/lib/validation";
 
-const KEYWORDS = ["cricket", "science"];
-
-const containsKeyword = (text: string) =>
-  KEYWORDS.some((k) => text.toLowerCase().includes(k));
+function formatAudioDuration(seconds?: number | null) {
+  if (typeof seconds !== "number" || !Number.isFinite(seconds)) return null;
+  const total = Math.max(0, Math.round(seconds));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
 
 interface Author {
   _id: string;
@@ -51,6 +56,9 @@ export interface Tweet {
   image?: string;
   audioUrl?: string;
   audioDuration?: number;
+  audioBytes?: number;
+  audioFormat?: string;
+  audioUploadedAt?: string;
   isAudioTweet?: boolean;
   likes: number;
   retweets: number;
@@ -83,9 +91,9 @@ export default function TweetCard({
   onTweetDeleted,
   onUserClick,
 }: TweetCardProps) {
+  const { t } = useTranslation();
   const { user } = useAuth();
   const [tweetState, setTweetState] = useState<Tweet>(tweet);
-  const notifiedRef = useRef(false);
 
   // Edit / Delete state
   const [isEditing, setIsEditing] = useState(false);
@@ -104,30 +112,6 @@ export default function TweetCard({
     setTweetState(tweet);
     setEditContent(tweet.content);
   }, [tweet]);
-
-  useEffect(() => {
-    if (!user || !user.notificationsEnabled) return;
-    if (!("Notification" in window)) return;
-
-    const notify = async () => {
-      if (Notification.permission === "default") {
-        await Notification.requestPermission();
-      }
-
-      if (
-        Notification.permission === "granted" &&
-        containsKeyword(tweetState.content) &&
-        !notifiedRef.current
-      ) {
-        new Notification("Important Tweet 🚨", {
-          body: tweetState.content,
-        });
-        notifiedRef.current = true;
-      }
-    };
-
-    notify();
-  }, [tweetState.content, user]);
 
   const isOwner = Boolean(
     user?._id && tweetState.author?._id && user._id === tweetState.author._id
@@ -284,7 +268,7 @@ export default function TweetCard({
                 </span>
                 {tweetState.isEdited && (
                   <span className="text-[#7047FF] text-xs font-medium">
-                    · Edited
+                    · {t("feed.edited")}
                   </span>
                 )}
               </div>
@@ -312,7 +296,7 @@ export default function TweetCard({
                           className="cursor-pointer hover:bg-accent"
                         >
                           <Pencil className="mr-2 h-4 w-4 text-[#00B8FF]" />
-                          Edit
+                          {t("feed.edit")}
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           onClick={handleDelete}
@@ -320,7 +304,7 @@ export default function TweetCard({
                           className="cursor-pointer text-destructive hover:bg-accent focus:text-destructive"
                         >
                           <Trash2 className="mr-2 h-4 w-4" />
-                          {deleting ? "Deleting..." : "Delete"}
+                          {deleting ? t("feed.deleting") : t("feed.delete")}
                         </DropdownMenuItem>
                       </>
                     ) : (
@@ -329,7 +313,7 @@ export default function TweetCard({
                         className="cursor-pointer hover:bg-accent"
                       >
                         <Flag className="mr-2 h-4 w-4 text-amber-500" />
-                        Report post
+                        {t("feed.reportPost")}
                       </DropdownMenuItem>
                     )}
                   </DropdownMenuContent>
@@ -358,7 +342,7 @@ export default function TweetCard({
                     disabled={savingEdit}
                     className="rounded-full"
                   >
-                    Cancel
+                    {t("feed.cancel")}
                   </Button>
                   <Button
                     type="button"
@@ -371,7 +355,7 @@ export default function TweetCard({
                     }
                     className="mavix-gradient-bg text-white rounded-full border-0"
                   >
-                    {savingEdit ? "Saving..." : "Save"}
+                    {savingEdit ? t("feed.saving") : t("feed.save")}
                   </Button>
                   </div>
                 </div>
@@ -397,8 +381,32 @@ export default function TweetCard({
 
             {/* Audio */}
             {tweetState.isAudioTweet && tweetState.audioUrl && (
-              <div className="mb-3">
-                <audio controls className="w-full">
+              <div className="mb-3 rounded-2xl border border-border bg-muted/40 p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#00B8FF]">
+                    <Mic className="h-3.5 w-3.5" />
+                    {t("audio.audioTweetBadge")}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {formatAudioDuration(tweetState.audioDuration) && (
+                      <span>
+                        {t("audio.durationLabel")}:{" "}
+                        <strong className="text-foreground">
+                          {formatAudioDuration(tweetState.audioDuration)}
+                        </strong>
+                      </span>
+                    )}
+                    {(tweetState.audioUploadedAt || tweetState.createdAt) && (
+                      <span>
+                        • {t("audio.uploadedLabel")}:{" "}
+                        {new Date(
+                          tweetState.audioUploadedAt || tweetState.createdAt!
+                        ).toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <audio controls preload="metadata" className="w-full">
                   <source src={tweetState.audioUrl} />
                 </audio>
               </div>
@@ -456,7 +464,7 @@ export default function TweetCard({
                 {user && (
                   <form onSubmit={handleAddComment} className="flex gap-2">
                     <Input
-                      placeholder="Post your reply"
+                      placeholder={t("feed.postReply")}
                       value={commentText}
                       onChange={(e) => setCommentText(e.target.value)}
                       maxLength={280}
@@ -468,18 +476,18 @@ export default function TweetCard({
                       disabled={postingComment || !commentText.trim()}
                       className="mavix-gradient-bg text-white rounded-full px-4 border-0"
                     >
-                      {postingComment ? "..." : "Reply"}
+                      {postingComment ? "..." : t("feed.reply")}
                     </Button>
                   </form>
                 )}
 
                 {loadingComments ? (
                   <p className="text-sm text-muted-foreground">
-                    Loading comments...
+                    {t("feed.loadingComments")}
                   </p>
                 ) : commentsList.length === 0 ? (
                   <p className="text-sm text-muted-foreground">
-                    No replies yet.
+                    {t("feed.noReplies")}
                   </p>
                 ) : (
                   <div className="space-y-3">
