@@ -36,7 +36,15 @@ export default function AuthModal({
 }: AuthModalProps) {
   const { t } = useTranslation();
   const router = useRouter();
-  const { login, signup, googlesignin, isLoading } = useAuth();
+  const {
+    login,
+    signup,
+    googlesignin,
+    isAuthenticating,
+    authError,
+    clearAuthError,
+    chromeChallenge,
+  } = useAuth();
 
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [showPassword, setShowPassword] = useState(false);
@@ -66,8 +74,15 @@ export default function AuthModal({
       setMode(initialMode);
       setErrors({});
       setInfoMsg("");
+      clearAuthError();
     }
   }, [initialMode, isOpen]);
+
+  useEffect(() => {
+    if (chromeChallenge && isOpen) {
+      onClose();
+    }
+  }, [chromeChallenge, isOpen, onClose]);
 
   // Debounced live username availability check during signup
   useEffect(() => {
@@ -171,10 +186,11 @@ export default function AuthModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!validateForm() || isLoading || submitting) return;
+    if (!validateForm() || isAuthenticating || submitting) return;
 
     setErrors({});
     setInfoMsg("");
+    clearAuthError();
     try {
       setSubmitting(true);
 
@@ -220,6 +236,9 @@ export default function AuthModal({
     setFormData((prev) => ({ ...prev, [field]: value }));
     if (errors[field] || errors.general) {
       setErrors((prev) => ({ ...prev, [field]: "", general: "" }));
+    }
+    if (authError) {
+      clearAuthError();
     }
   };
 
@@ -271,10 +290,10 @@ export default function AuthModal({
         </CardHeader>
 
         <CardContent className="space-y-4">
-          {errors.general && (
+          {(errors.general || authError) && (
             <div className="rounded-xl bg-destructive/10 border border-destructive/30 px-3.5 py-2.5 text-destructive text-sm flex items-center gap-2">
               <AlertCircle className="h-4 w-4 shrink-0" />
-              <span>{errors.general}</span>
+              <span>{errors.general || authError}</span>
             </div>
           )}
 
@@ -290,8 +309,11 @@ export default function AuthModal({
               <Button
                 type="button"
                 variant="outline"
-                disabled={isLoading || submitting}
+                disabled={isAuthenticating || submitting}
                 onClick={async () => {
+                  setErrors({});
+                  setInfoMsg("");
+                  clearAuthError();
                   const res = await googlesignin();
                   if (res) onClose();
                 }}
@@ -554,10 +576,10 @@ export default function AuthModal({
 
             <Button
               type="submit"
-              disabled={isLoading || submitting || (mode === "signup" && !canSubmitSignup)}
+              disabled={isAuthenticating || submitting || (mode === "signup" && !canSubmitSignup)}
               className="w-full h-11 mavix-gradient-bg text-white font-semibold rounded-full shadow-[0_6px_20px_rgba(0,184,255,0.28)] border-0"
             >
-              {isLoading || submitting ? (
+              {isAuthenticating || submitting ? (
                 <LoadingSpinner size="sm" />
               ) : mode === "signup" ? (
                 t("auth.createMavixAccount")

@@ -46,6 +46,11 @@ import {
   generateSecureLettersPassword,
 } from "../controllers/authController.js";
 import User from "../modals/user.js";
+import {
+  getEmailTransportInfo,
+  isMailerConfigured,
+} from "../config/mailer.js";
+import { sendMail } from "../services/emailService.js";
 
 function istDate(isoTimePart) {
   // Construct exact Asia/Kolkata instant using +05:30 offset
@@ -574,5 +579,62 @@ test("Feature 6: All 6 frontend locale files share complete identical translatio
       data.forgotPassword.dailyLimitWarning,
       "You can use this option only one time per day."
     );
+  }
+});
+
+test("Auth/Email: HTTPS email API transport (Brevo/Webhook) is detected and used over blocked SMTP", async () => {
+  const prevEnv = {
+    BREVO_API_KEY: process.env.BREVO_API_KEY,
+    RESEND_API_KEY: process.env.RESEND_API_KEY,
+    SENDGRID_API_KEY: process.env.SENDGRID_API_KEY,
+    EMAIL_WEBHOOK_URL: process.env.EMAIL_WEBHOOK_URL,
+    EMAIL_FROM: process.env.EMAIL_FROM,
+    EMAIL_USER: process.env.EMAIL_USER,
+    EMAIL_PASS: process.env.EMAIL_PASS,
+  };
+  const prevFetch = globalThis.fetch;
+
+  try {
+    process.env.BREVO_API_KEY = "xkeysib-test-123";
+    process.env.EMAIL_FROM = "noreply@mavix.test";
+    delete process.env.RESEND_API_KEY;
+    delete process.env.SENDGRID_API_KEY;
+    delete process.env.EMAIL_WEBHOOK_URL;
+
+    const info = getEmailTransportInfo();
+    assert.equal(info.configured, true);
+    assert.equal(info.hasHttpProvider, true);
+    assert.equal(info.mode, "brevo");
+    assert.equal(isMailerConfigured(), true);
+
+    let capturedUrl = "";
+    let capturedBody = null;
+    globalThis.fetch = async (url, opts) => {
+      capturedUrl = url;
+      capturedBody = JSON.parse(opts.body);
+      return {
+        ok: true,
+        status: 201,
+        json: async () => ({ messageId: "msg-123" }),
+      };
+    };
+
+    const result = await sendMail({
+      to: "user@example.com",
+      subject: "Mavix Verification Code",
+      text: "Your code is 123456",
+      html: "<p>Your code is <strong>123456</strong></p>",
+    });
+
+    assert.equal(capturedUrl, "https://api.brevo.com/v3/smtp/email");
+    assert.equal(capturedBody.sender.email, "noreply@mavix.test");
+    assert.equal(capturedBody.to[0].email, "user@example.com");
+    assert.equal(result.messageId, "msg-123");
+  } finally {
+    globalThis.fetch = prevFetch;
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
   }
 });

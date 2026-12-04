@@ -30,7 +30,8 @@ import { Button } from "@/components/ui/button";
 export default function SignupPage() {
   const { t } = useTranslation();
   const router = useRouter();
-  const { user, signup, googlesignin, isLoading } = useAuth();
+  const { user, signup, googlesignin, isAuthenticating, authError, clearAuthError } =
+    useAuth();
 
   const [formData, setFormData] = useState({
     displayName: "",
@@ -51,10 +52,10 @@ export default function SignupPage() {
   }>({ checking: false, available: null });
 
   useEffect(() => {
-    if (user?.profileCompleted) {
-      router.replace("/");
+    if (user) {
+      router.replace(user.profileCompleted ? "/" : "/onboarding");
     }
-  }, [user?.profileCompleted, router]);
+  }, [user, router]);
 
   useEffect(() => {
     const raw = formData.username;
@@ -127,7 +128,8 @@ export default function SignupPage() {
     }
 
     setErrors(errs);
-    if (Object.keys(errs).length > 0 || submitting || isLoading) return;
+    clearAuthError();
+    if (Object.keys(errs).length > 0 || submitting || isAuthenticating) return;
 
     try {
       setSubmitting(true);
@@ -176,18 +178,20 @@ export default function SignupPage() {
           </CardHeader>
 
           <CardContent className="pt-6 space-y-5">
-            {errors.general && (
+            {(errors.general || authError) && (
               <div className="rounded-xl bg-destructive/10 border border-destructive/30 px-4 py-3 text-destructive text-sm flex items-center gap-2">
                 <AlertCircle className="h-4 w-4 shrink-0" />
-                <span>{errors.general}</span>
+                <span>{errors.general || authError}</span>
               </div>
             )}
 
             <Button
               type="button"
               variant="outline"
-              disabled={submitting || isLoading}
+              disabled={submitting || isAuthenticating}
               onClick={async () => {
+                setErrors({});
+                clearAuthError();
                 const signedUser = await googlesignin();
                 if (signedUser) {
                   router.push(signedUser.profileCompleted ? "/" : "/onboarding");
@@ -350,10 +354,10 @@ export default function SignupPage() {
 
               <Button
                 type="submit"
-                disabled={submitting || isLoading || interests.length < 2 || usernameStatus.available === false}
+                disabled={submitting || isAuthenticating || interests.length < 2 || usernameStatus.available === false}
                 className="w-full h-12 mavix-gradient-bg text-white font-semibold rounded-full border-0 text-base shadow-[0_6px_22px_rgba(0,184,255,0.28)]"
               >
-                {submitting ? t("common.loading") : t("landing.createAccount")}
+                {submitting || isAuthenticating ? t("common.loading") : t("landing.createAccount")}
               </Button>
             </form>
           </CardContent>

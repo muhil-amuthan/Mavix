@@ -3,10 +3,12 @@
 import {
   createUserWithEmailAndPassword,
   deleteUser,
+  getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
 } from "firebase/auth";
 import React, {
@@ -108,6 +110,9 @@ interface AuthContextType {
   refreshUser: () => Promise<void>;
   logout: () => Promise<void>;
   isLoading: boolean;
+  isAuthenticating: boolean;
+  authError: string;
+  clearAuthError: () => void;
   googlesignin: () => Promise<User | null>;
   setUser: React.Dispatch<React.SetStateAction<User | null>>;
   chromeChallenge: ChromeLoginChallenge | null;
@@ -182,8 +187,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 }) => {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isAuthenticating, setIsAuthenticating] = useState(false);
+  const [authError, setAuthError] = useState("");
   const [chromeChallenge, setChromeChallenge] =
     useState<ChromeLoginChallenge | null>(null);
+
+  const clearAuthError = () => setAuthError("");
 
   // Prevents onAuthStateChanged from auto-logging in before login/Google preflight completes
   const authFlowActiveRef = useRef(false);
@@ -269,6 +278,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   // ----------------------- Sync Firebase / Mavix Session on mount -----------------------
   useEffect(() => {
+    getRedirectResult(auth).catch((redirectErr) => {
+      const msg = formatAuthError(
+        redirectErr,
+        "Google sign-in redirect could not complete."
+      );
+      setAuthError(msg);
+    });
+
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       try {
         if (authFlowActiveRef.current || chromeChallengeRef.current) {
@@ -285,30 +302,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           if (!existingSession) {
             // Ensure browser/mobile rules & Chrome OTP run even for cached Firebase sessions
             try {
-              // First ensure MongoDB record exists for Google users
               try {
                 await axiosInstance.get<User>("/loggedinuser", {
                   headers: { Authorization: `Bearer ${idToken}` },
                 });
               } catch (lookupErr: any) {
-                if (
-                  lookupErr?.response?.status === 404 &&
-                  firebaseUser.providerData?.[0]?.providerId === "google.com"
-                ) {
+                if (lookupErr?.response?.status === 404) {
                   await axiosInstance.post(
-                    "/api/auth/google-sync",
+                    "/api/auth/firebase-sync",
                     {},
                     { headers: { Authorization: `Bearer ${idToken}` } }
                   );
-                } else if (lookupErr?.response?.status === 404) {
-                  persistUser(null);
-                  return;
+                } else {
+                  throw lookupErr;
                 }
               }
 
               await initiateBackendSession(idToken);
             } catch (initErr: any) {
-              if (initErr?.response?.status === 403) {
+              const status = initErr?.response?.status;
+              setAuthError(
+                formatAuthError(
+                  initErr,
+                  "Unable to verify your login session with the server."
+                )
+              );
+              if (status === 401 || status === 403 || status === 404) {
                 clearAuthStorage();
                 persistUser(null);
                 await signOut(auth).catch(() => {});
@@ -334,19 +353,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               persistUser(null);
               await signOut(auth).catch(() => {});
             } else if (status === 404) {
-              const providerId = firebaseUser.providerData?.[0]?.providerId;
-              if (providerId === "google.com") {
-                try {
-                  await axiosInstance.post(
-                    "/api/auth/google-sync",
-                    {},
-                    { headers: { Authorization: `Bearer ${idToken}` } }
-                  );
-                  await initiateBackendSession(idToken);
-                } catch {
-                  persistUser(null);
-                }
-              } else {
+              try {
+                await axiosInstance.post(
+                  "/api/auth/firebase-sync",
+                  {},
+                  { headers: { Authorization: `Bearer ${idToken}` } }
+                );
+                await initiateBackendSession(idToken);
+              } catch {
                 persistUser(null);
               }
             }
@@ -395,7 +409,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     email: string,
     password: string
   ): Promise<{ requiresOtp?: boolean }> => {
-    setIsLoading(true);
+    setIsAuthenticating(true);
+    setAuthError("");
     authFlowActiveRef.current = true;
 
     try {
@@ -412,7 +427,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         // Fallback to local bcrypt verification if password was updated via Forgot Password
         if (
           fbErr?.code === "auth/invalid-credential" ||
-          fbErr?.code === "auth/wrong-password"
+          fbErr?.code === "auth/wrong-password" ||
+          fbErr?.code === "auth/user-not-found"
         ) {
           const localRes = await axiosInstance.post<{
             requiresOtp?: boolean;
@@ -462,7 +478,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       try {
         const outcome = await initiateBackendSession(idToken);
         return { requiresOtp: outcome.requiresOtp };
-      } catch (sessionErr) {
+      } catch (sessionErr: any) {
+        if (sessionErr?.response?.status === 404) {
+          await axiosInstance.post(
+            "/api/auth/firebase-sync",
+            {},
+            { headers: { Authorization: `Bearer ${idToken}` } }
+          );
+          const retryOutcome = await initiateBackendSession(idToken);
+          return { requiresOtp: retryOutcome.requiresOtp };
+        }
         // Enforce restriction before leaving Firebase signed in
         clearAuthStorage();
         await signOut(auth).catch(() => {});
@@ -470,10 +495,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       }
     } catch (err) {
       const msg = formatAuthError(err, "Login failed");
+      setAuthError(msg);
       throw new Error(msg);
     } finally {
       authFlowActiveRef.current = false;
-      setIsLoading(false);
+      setIsAuthenticating(false);
     }
   };
 
@@ -486,7 +512,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     phone,
     interests,
   }: SignupPayload): Promise<User> => {
-    setIsLoading(true);
+    setIsAuthenticating(true);
+    setAuthError("");
     authFlowActiveRef.current = true;
     let createdFirebaseUser: any = null;
     try {
@@ -524,21 +551,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         if (sessionOutcome.user) {
           return sessionOutcome.user;
         }
-      } catch {
-        // If session init blocked (e.g. mobile window), user can sign in within window
+        if (sessionOutcome.requiresOtp) {
+          return res.data;
+        }
+      } catch (sessionErr: any) {
+        const msg = formatAuthError(
+          sessionErr,
+          "Account created, but session verification could not complete."
+        );
+        setAuthError(msg);
+        clearAuthStorage();
+        await signOut(auth).catch(() => {});
+        throw new Error(msg);
       }
 
       persistUser(res.data);
       return res.data;
     } catch (err: any) {
-      if (createdFirebaseUser && err?.response) {
+      if (createdFirebaseUser && err?.response && err?.config?.url === "/register") {
         await deleteUser(createdFirebaseUser).catch(() => {});
       }
       const msg = formatAuthError(err, "Signup failed");
+      setAuthError(msg);
       throw new Error(msg);
     } finally {
       authFlowActiveRef.current = false;
-      setIsLoading(false);
+      setIsAuthenticating(false);
     }
   };
 
@@ -625,13 +663,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   // ----------------------- Google Sign-In -----------------------
   const googlesignin = async (): Promise<User | null> => {
-    setIsLoading(true);
+    setIsAuthenticating(true);
+    setAuthError("");
     authFlowActiveRef.current = true;
     try {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
 
-      const result = await signInWithPopup(auth, provider);
+      let result;
+      try {
+        result = await signInWithPopup(auth, provider);
+      } catch (popupErr: any) {
+        if (
+          popupErr?.code === "auth/popup-blocked" ||
+          popupErr?.code === "auth/operation-not-supported-in-this-environment"
+        ) {
+          await signInWithRedirect(auth, provider);
+          return null;
+        }
+        throw popupErr;
+      }
+
       const firebaseUser = result.user;
       if (!firebaseUser.email) throw new Error("No email from Google");
 
@@ -648,6 +700,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       try {
         const outcome = await initiateBackendSession(idToken);
         if (outcome.requiresOtp) {
+          setIsAuthenticating(false);
           // Wait until Chrome OTP modal resolves or is cancelled
           return await new Promise<User | null>((resolve) => {
             googleResolverRef.current = resolve;
@@ -661,11 +714,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       }
     } catch (err: any) {
       const msg = formatAuthError(err, "Google sign-in failed. Please try again.");
-      alert(msg);
+      setAuthError(msg);
       return null;
     } finally {
       authFlowActiveRef.current = false;
-      setIsLoading(false);
+      setIsAuthenticating(false);
     }
   };
 
@@ -743,6 +796,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         refreshUser,
         logout,
         isLoading,
+        isAuthenticating,
+        authError,
+        clearAuthError,
         googlesignin,
         setUser: persistUser as React.Dispatch<React.SetStateAction<User | null>>,
         chromeChallenge,

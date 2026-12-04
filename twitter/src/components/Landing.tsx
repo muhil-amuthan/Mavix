@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { ShieldCheck, Zap, Globe, Crown, Sparkles } from "lucide-react";
+import { AlertCircle, ShieldCheck, Zap, Globe, Crown, Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "./ui/button";
 import AuthModal from "./Authmodel";
@@ -39,7 +39,8 @@ export default function LandingPage() {
   const [authMode, setAuthMode] = useState<"login" | "signup">("signup");
   const [siteContent, setSiteContent] =
     useState<SiteContentData>(DEFAULT_SITE_CONTENT);
-  const { user, googlesignin } = useAuth();
+  const { user, googlesignin, isAuthenticating, authError, clearAuthError } =
+    useAuth();
   const router = useRouter();
 
   useEffect(() => {
@@ -120,10 +121,19 @@ export default function LandingPage() {
             </div>
 
             <div className="space-y-3.5 max-w-sm">
+              {authError && !showAuthModal && (
+                <div className="rounded-xl bg-destructive/10 border border-destructive/30 px-3.5 py-2.5 text-destructive text-sm flex items-center gap-2">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  <span>{authError}</span>
+                </div>
+              )}
+
               <Button
                 variant="outline"
+                disabled={isAuthenticating}
                 className="w-full py-3 rounded-full border-border bg-card hover:bg-accent hover:border-[#00B8FF]/60 text-foreground font-semibold text-base h-12 shadow-sm transition-all"
                 onClick={async () => {
+                  clearAuthError();
                   const res = await googlesignin();
                   if (res && !res.profileCompleted) {
                     router.push("/onboarding");

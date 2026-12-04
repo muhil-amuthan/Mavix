@@ -154,7 +154,7 @@ export async function issueOtp({
   if (!shouldSkipDelivery) {
     if (effectiveChannel === "email" && !isMailerConfigured()) {
       const err = new Error(
-        "Email OTP service (Gmail SMTP) is not configured on the server."
+        "Email OTP service is not configured on the server. Configure BREVO_API_KEY, RESEND_API_KEY, SENDGRID_API_KEY, EMAIL_WEBHOOK_URL, or SMTP (EMAIL_USER/EMAIL_PASS)."
       );
       err.statusCode = 503;
       err.code = "EMAIL_NOT_CONFIGURED";

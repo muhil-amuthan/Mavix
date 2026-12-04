@@ -25,7 +25,7 @@ import requireAuthUser, {
 import { createNotification } from "./utils/createNotification.js";
 import { initSocketServer } from "./config/socket.js";
 import { isCloudinaryConfigured } from "./config/cloudinary.js";
-import { isMailerConfigured } from "./config/mailer.js";
+import { getEmailTransportInfo, isMailerConfigured } from "./config/mailer.js";
 import { isRazorpayConfigured, isTestModeKey } from "./config/razorpay.js";
 import { isSmsConfigured } from "./services/smsService.js";
 import { razorpayWebhookController } from "./controllers/paymentController.js";
@@ -144,9 +144,10 @@ if (isCloudinaryConfigured()) {
 }
 
 if (isMailerConfigured()) {
-  console.log("✅ Gmail SMTP email service configured");
+  const emailInfo = getEmailTransportInfo();
+  console.log(`✅ Email service configured (${emailInfo.mode})`);
 } else {
-  console.warn("⚠️ Gmail SMTP credentials (EMAIL_USER / EMAIL_PASS) missing in backend/.env");
+  console.warn("⚠️ Email credentials missing in backend/.env");
 }
 
 if (isRazorpayConfigured()) {
@@ -358,24 +359,32 @@ app.post("/register", verifyFirebaseToken, async (req, res) => {
 });
 
 /**
- * POST /api/auth/google-sync
+ * Shared Firebase -> MongoDB account sync handler (Google OAuth & verified Firebase users).
  * Finds existing MongoDB account by verified Firebase UID/email (linking UID if missing)
- * or creates a new Google user with onboardingCompleted: false. Never duplicates email.
+ * or creates a new user with onboardingCompleted: false. Never duplicates email.
  */
-app.post("/api/auth/google-sync", verifyFirebaseToken, async (req, res) => {
+async function handleFirebaseAccountSync(req, res) {
   try {
-    const { uid, email, name, picture } = req.firebaseUser;
+    const { uid, email, emailVerified, name, picture } = req.firebaseUser;
     if (!email) {
-      return res.status(400).json({ error: "Verified Google account must have an email" });
+      return res.status(400).json({ error: "Verified Firebase account must have an email" });
     }
 
-    let existing = await User.findOne({
+    const existing = await User.findOne({
       $or: [{ firebaseUid: uid }, { email }],
     }).select("-password");
 
     if (existing) {
+      let dirty = false;
       if (!existing.firebaseUid) {
         existing.firebaseUid = uid;
+        dirty = true;
+      }
+      if (emailVerified && !existing.emailVerified) {
+        existing.emailVerified = true;
+        dirty = true;
+      }
+      if (dirty) {
         await existing.save();
       }
       await ensureConfiguredGoldMembership(existing);
@@ -407,6 +416,7 @@ app.post("/api/auth/google-sync", verifyFirebaseToken, async (req, res) => {
         picture ||
         "https://images.pexels.com/photos/1139743/pexels-photo-1139743.jpeg",
       email,
+      emailVerified: Boolean(emailVerified),
       phone: "",
       phoneVerified: false,
       interests: [],
@@ -416,9 +426,21 @@ app.post("/api/auth/google-sync", verifyFirebaseToken, async (req, res) => {
       verifiedBadge: "none",
       accountStatus: "active",
       password: hashedPassword,
+      tweetQuotaResetAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
     });
 
     await ensureConfiguredGoldMembership(newUser);
+    await SubscriptionHistory.create({
+      userId: newUser._id,
+      plan: String(newUser.subscription || "free").toUpperCase(),
+      priceInr: 0,
+      tweetLimit: String(newUser.subscription || "free").toLowerCase() === "gold" ? -1 : 1,
+      startDate: new Date(),
+      endDate: newUser.subscriptionExpiry || null,
+      status: "ACTIVE",
+      source: "registration",
+    }).catch(() => {});
+
     const safe = await User.findById(newUser._id).select("-password");
     return res.status(201).json(formatSafeUser(safe));
   } catch (error) {
@@ -433,7 +455,10 @@ app.post("/api/auth/google-sync", verifyFirebaseToken, async (req, res) => {
     }
     return res.status(500).json({ error: error.message });
   }
-});
+}
+
+app.post("/api/auth/google-sync", verifyFirebaseToken, handleFirebaseAccountSync);
+app.post("/api/auth/firebase-sync", verifyFirebaseToken, handleFirebaseAccountSync);
 
 app.get("/loggedinuser", requireAuthUser, async (req, res) => {
   try {
