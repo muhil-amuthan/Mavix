@@ -1,5 +1,14 @@
 # 🚀 Mavix — Connect. Share. Explore.
 
+> **In one minute:** A full-stack social networking application for creating posts, discovering people, following accounts, sharing media and exploring membership features.
+>
+> **Who this is for:** Developers interested in full-stack product engineering, authentication, media uploads, payments and social application workflows.
+>
+> **Quick start:** Configure the backend and frontend environment files, install each package's dependencies, then start the backend and Next.js frontend in separate terminals.
+>
+> **Explore:** Use the sections below to understand the project before opening the code or following the setup steps.
+
+
 **Mavix** is a modern social networking platform designed to connect people through technology, creativity, ideas, and communities. Users can create posts, share media, discover people, follow interests, interact with content, and access premium membership features.
 
 > More than just tweets. A platform to connect, share, and grow.
