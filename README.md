@@ -290,6 +290,8 @@ https://mavix-muhi.vercel.app
 **Backend:**  
 https://mavix-backend-sent.onrender.com
 
+- **Portfolio:** [Muhil Amuthan Portfolio](https://muhil-dev.vercel.app)
+
 ---
 
 ## 🧪 Testing
